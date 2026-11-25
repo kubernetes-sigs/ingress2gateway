@@ -50,9 +50,10 @@ const (
 	nginxHSTSMaxAgeAnnotation            = nginxOrgPrefix + "hsts-max-age"
 
 	// Body Size Annotations
-	nginxClientMaxBodySizeAnnotation = nginxOrgPrefix + "client-max-body-size"
+	nginxClientMaxBodySizeAnnotation    = nginxOrgPrefix + "client-max-body-size"
+	nginxClientBodyBufferSizeAnnotation = nginxOrgPrefix + "client-body-buffer-size"
 
-	//Policy attachment annotation
+	// Policy attachment annotation
 	nginxPoliciesAnnotation = nginxOrgPrefix + "policies"
 )
 

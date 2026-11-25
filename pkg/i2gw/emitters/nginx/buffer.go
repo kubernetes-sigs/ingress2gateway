@@ -28,7 +28,17 @@ import (
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
 )
 
-// emitClientSettingsPolicies emits a route-scoped ClientSettingsPolicy
+func quantitiesEqual(a, b *resource.Quantity) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Equal(*b)
+}
+
+// emitClientSettingsPolicies emits a route-scoped ClientSettingsPolicy.
 func (e *Emitter) emitClientSettingsPolicies(ir emitterir.EmitterIR, gatewayResources *i2gw.GatewayResources) {
 	routeKeys := make([]types.NamespacedName, 0, len(ir.HTTPRoutes))
 	for key := range ir.HTTPRoutes {
@@ -49,56 +59,30 @@ func (e *Emitter) emitClientSettingsPolicies(ir emitterir.EmitterIR, gatewayReso
 			continue
 		}
 
-		ruleIndexes := make([]int, 0, len(route.BodySizeByRuleIdx))
-		for ruleIdx := range route.BodySizeByRuleIdx {
-			ruleIndexes = append(ruleIndexes, ruleIdx)
-		}
-		// sorting makes output deterministic for testing
-		sort.Ints(ruleIndexes)
+		// ClientSettingsPolicy targets the entire HTTPRoute, so every rule on the
+		// route must specify an identical BodySize configuration.
+		valid := len(route.Spec.Rules) > 0 && len(route.BodySizeByRuleIdx) == len(route.Spec.Rules)
+		var first *emitterir.BodySize
 
-		var maxSize *resource.Quantity
-		valid := true
-		hasUnsupportedBufferSize := false
-
-		for _, ruleIdx := range ruleIndexes {
-			if ruleIdx < 0 || ruleIdx >= len(route.Spec.Rules) {
-				valid = false
-				break
-			}
-
-			bodySize := route.BodySizeByRuleIdx[ruleIdx]
-			if bodySize == nil || bodySize.MaxSize == nil {
-				valid = false
-				break
-			}
-			if maxSize == nil {
-				maxSize = bodySize.MaxSize
-				continue
-			}
-
-			if !maxSize.Equal(*bodySize.MaxSize) {
-				valid = false
-				break
+		if valid {
+			for ruleIdx := 0; ruleIdx < len(route.Spec.Rules); ruleIdx++ {
+				bodySize, exists := route.BodySizeByRuleIdx[ruleIdx]
+				if !exists || bodySize == nil || (bodySize.MaxSize == nil && bodySize.BufferSize == nil) {
+					valid = false
+					break
+				}
+				if first == nil {
+					first = bodySize
+					continue
+				}
+				if !quantitiesEqual(first.MaxSize, bodySize.MaxSize) || !quantitiesEqual(first.BufferSize, bodySize.BufferSize) {
+					valid = false
+					break
+				}
 			}
 		}
 
-		for _, bodySize := range route.BodySizeByRuleIdx {
-			if bodySize != nil && bodySize.BufferSize != nil {
-				hasUnsupportedBufferSize = true
-				break
-			}
-		}
-
-		if hasUnsupportedBufferSize {
-			e.notify(
-				notifications.WarningNotification,
-				"skipping ClientSettingsPolicy as body buffer size is not supported",
-				&route.HTTPRoute,
-			)
-			continue
-		}
-
-		if !valid || maxSize == nil {
+		if !valid || first == nil {
 			e.notify(
 				notifications.ErrorNotification,
 				"skipping ClientSettingsPolicy as HTTPRoute rules have incomplete or conflicting body size",
@@ -107,12 +91,39 @@ func (e *Emitter) emitClientSettingsPolicies(ir emitterir.EmitterIR, gatewayReso
 			continue
 		}
 
+		var maxSizeStr, bufferSizeStr string
+		if first.MaxSize != nil {
+			var ok bool
+			maxSizeStr, ok = toNginxSize(first.MaxSize)
+			if !ok {
+				e.notify(
+					notifications.ErrorNotification,
+					fmt.Sprintf("skipping ClientSettingsPolicy as max body size %q is outside NGINX Gateway Fabric's supported Size format", first.MaxSize.String()),
+					&route.HTTPRoute,
+				)
+				continue
+			}
+		}
+		if first.BufferSize != nil {
+			var ok bool
+			bufferSizeStr, ok = toNginxSize(first.BufferSize)
+			if !ok {
+				e.notify(
+					notifications.ErrorNotification,
+					fmt.Sprintf("skipping ClientSettingsPolicy as body buffer size %q is outside NGINX Gateway Fabric's supported Size format", first.BufferSize.String()),
+					&route.HTTPRoute,
+				)
+				continue
+			}
+		}
+
 		policyName := fmt.Sprintf("%s-client-settings", route.Name)
 		policy := EmitClientSettings(
 			policyName,
 			route.Namespace,
 			route.Name,
-			maxSize.String(),
+			maxSizeStr,
+			bufferSizeStr,
 		)
 
 		object, err := i2gw.CastToUnstructured(policy)
@@ -126,19 +137,7 @@ func (e *Emitter) emitClientSettingsPolicies(ir emitterir.EmitterIR, gatewayReso
 		}
 
 		gatewayResources.GatewayExtensions = append(gatewayResources.GatewayExtensions, *object)
-
-		// mark successfully emitted as processed
-		fullyProcessed := true
-		for _, bodySize := range route.BodySizeByRuleIdx {
-			if bodySize != nil && bodySize.BufferSize != nil {
-				fullyProcessed = false
-				break
-			}
-		}
-
-		if fullyProcessed {
-			route.BodySizeByRuleIdx = nil
-			ir.HTTPRoutes[routeKey] = route
-		}
+		route.BodySizeByRuleIdx = nil
+		ir.HTTPRoutes[routeKey] = route
 	}
 }

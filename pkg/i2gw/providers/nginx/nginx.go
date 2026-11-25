@@ -50,39 +50,59 @@ type Provider struct {
 	notify notifications.NotifyFunc
 }
 
-// NewProvider constructs and returns the nginx implementation of i2gw.Provider
+// NewProvider constructs and returns the nginx implementation of i2gw.Provider.
 func NewProvider(conf *i2gw.ProviderConf) i2gw.Provider {
-	notify := conf.Report.Notifier(Name)
+	var notify notifications.NotifyFunc = notifications.NoopNotify
+	if conf != nil && conf.Report != nil {
+		notify = conf.Report.Notifier(Name)
+	}
 
 	return &Provider{
+		storage:                newResourceStorage(),
 		resourceReader:         newResourceReader(conf),
-		resourcesToIRConverter: newResourcesToIRConverter(notify),
+		resourcesToIRConverter: newResourcesToIRConverter(notify, conf),
 		notify:                 notify,
 	}
 }
 
-// ReadResourcesFromCluster reads resources from the Kubernetes cluster
+// ReadResourcesFromCluster reads resources from the Kubernetes cluster.
 func (p *Provider) ReadResourcesFromCluster(ctx context.Context) error {
-	storage, err := p.readResourcesFromCluster(ctx)
+	st, err := p.readResourcesFromCluster(ctx)
 	if err != nil {
 		return err
 	}
-	p.storage = storage
+	p.storage = st
 	return nil
 }
 
-// ReadResourcesFromFile reads resources from a YAML file
+// ReadResourcesFromFile reads resources from a YAML file.
 func (p *Provider) ReadResourcesFromFile(_ context.Context, reader io.Reader) error {
-	storage, err := p.readResourcesFromFile(reader)
+	st, err := p.readResourcesFromFile(reader)
 	if err != nil {
 		return err
 	}
-	p.storage = storage
+	p.storage = st
 	return nil
 }
 
-// ToIR converts the provider resources to intermediate representation
+// ToIR converts the provider resources to intermediate representation.
 func (p *Provider) ToIR() (emitterir.EmitterIR, field.ErrorList) {
-	ir, errs := p.resourcesToIRConverter.convert(p.storage)
-	return providerir.ToEmitterIR(ir), errs
+	pIR, extByRoute, errs := p.resourcesToIRConverter.convert(p.storage)
+	eIR := providerir.ToEmitterIR(pIR)
+
+	for routeKey, ext := range extByRoute {
+		eRoute, ok := eIR.HTTPRoutes[routeKey]
+		if !ok || ext == nil {
+			continue
+		}
+		if len(ext.corsByRuleIdx) > 0 {
+			eRoute.CorsPolicyByRuleIdx = ext.corsByRuleIdx
+		}
+		if len(ext.ipRangeByRuleIdx) > 0 {
+			eRoute.IPRangeControlByRuleIdx = ext.ipRangeByRuleIdx
+		}
+		eIR.HTTPRoutes[routeKey] = eRoute
+	}
+
+	return eIR, errs
 }

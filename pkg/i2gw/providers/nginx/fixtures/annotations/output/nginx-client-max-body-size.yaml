@@ -33,7 +33,6 @@ spec:
     - path:
         type: PathPrefix
         value: /helloworld.Greeter/SayHello
-    name: rule-0
 status:
   parents: []
 ---

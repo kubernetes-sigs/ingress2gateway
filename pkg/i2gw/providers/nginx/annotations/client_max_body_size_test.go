@@ -395,6 +395,7 @@ func TestProcessBodySizeAnnotation(t *testing.T) {
 				notifications.NoopNotify,
 				ingress,
 				tt.bodySize,
+				"",
 			)
 			if (got == nil) != tt.wantNil {
 				t.Fatalf("got nil = %v, wanted nil =%v", got == nil, tt.wantNil)

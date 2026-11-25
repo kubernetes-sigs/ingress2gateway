@@ -67,12 +67,13 @@ func BodySizeFeature(notify notifications.NotifyFunc, ingresses []networkingv1.I
 				continue
 			}
 
-			value := strings.TrimSpace(ingress.Annotations[nginxClientMaxBodySizeAnnotation])
-			if value == "" {
+			maxValue := strings.TrimSpace(ingress.Annotations[nginxClientMaxBodySizeAnnotation])
+			bufValue := strings.TrimSpace(ingress.Annotations[nginxClientBodyBufferSizeAnnotation])
+			if maxValue == "" && bufValue == "" {
 				continue
 			}
 
-			bodySize := processBodySizeAnnotation(notify, *ingress, value)
+			bodySize := processBodySizeAnnotation(notify, *ingress, maxValue, bufValue)
 			if bodySize == nil {
 				continue
 			}
@@ -89,36 +90,70 @@ func BodySizeFeature(notify notifications.NotifyFunc, ingresses []networkingv1.I
 	return nil
 }
 
-// processBodySizeAnnotation processes the bodySize from BodySizeFeature and returns the emitter BodySize
-func processBodySizeAnnotation(notify notifications.NotifyFunc, ingress networkingv1.Ingress, bodySize string) *emitterir.BodySize {
-	maxSize, err := parseClientMaxBodySize(bodySize)
-	if err != nil {
-		notify(
-			notifications.ErrorNotification,
-			fmt.Sprintf("Invalid %s annotation %q: %v, skipping body size",
-				nginxClientMaxBodySizeAnnotation,
-				bodySize,
-				err,
-			),
-			&ingress,
-		)
+// processBodySizeAnnotation processes client-max-body-size and client-body-buffer-size and returns the emitter BodySize.
+func processBodySizeAnnotation(notify notifications.NotifyFunc, ingress networkingv1.Ingress, bodySize, bufferSize string) *emitterir.BodySize {
+	var maxQty, bufQty *resource.Quantity
+	var paths []*field.Path
+
+	if bodySize != "" {
+		var err error
+		maxQty, err = parseClientMaxBodySize(bodySize)
+		if err != nil {
+			notify(
+				notifications.ErrorNotification,
+				fmt.Sprintf("Invalid %s annotation %q: %v, skipping body size",
+					nginxClientMaxBodySizeAnnotation,
+					bodySize,
+					err,
+				),
+				&ingress,
+			)
+		} else {
+			paths = append(paths, field.NewPath(
+				ingress.Namespace,
+				ingress.Name,
+				"metadata",
+				"annotations",
+				fmt.Sprintf("%q", nginxClientMaxBodySizeAnnotation),
+			))
+		}
+	}
+
+	if bufferSize != "" {
+		var err error
+		bufQty, err = parseClientMaxBodySize(bufferSize)
+		if err != nil {
+			notify(
+				notifications.ErrorNotification,
+				fmt.Sprintf("Invalid %s annotation %q: %v, skipping body buffer size",
+					nginxClientBodyBufferSizeAnnotation,
+					bufferSize,
+					err,
+				),
+				&ingress,
+			)
+		} else {
+			paths = append(paths, field.NewPath(
+				ingress.Namespace,
+				ingress.Name,
+				"metadata",
+				"annotations",
+				fmt.Sprintf("%q", nginxClientBodyBufferSizeAnnotation),
+			))
+		}
+	}
+
+	if maxQty == nil && bufQty == nil {
 		return nil
 	}
 
-	annotationPath := field.NewPath(
-		ingress.Namespace,
-		ingress.Name,
-		"metadata",
-		"annotations",
-		fmt.Sprintf("%q", nginxClientMaxBodySizeAnnotation),
-	)
-
 	return &emitterir.BodySize{
-		MaxSize: maxSize,
+		MaxSize:    maxQty,
+		BufferSize: bufQty,
 		Metadata: emitterir.NewExtensionFeatureMetadata(
 			fmt.Sprintf("%s/%s", ingress.Namespace, ingress.Name),
-			[]*field.Path{annotationPath},
-			"body size default is too large",
+			paths,
+			"body size configuration is not supported by the selected emitter",
 		),
 	}
 }

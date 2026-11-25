@@ -45,8 +45,6 @@ func NewEmitter(conf *i2gw.EmitterConf) i2gw.Emitter {
 
 // Emit converts emitter IR to Gateway API and NGINX specific resources
 func (e *Emitter) Emit(ir emitterir.EmitterIR) (i2gw.GatewayResources, field.ErrorList) {
-	utils.AddHTTPRouteRuleNames(ir)
-
 	gatewayResources, errs := utils.ToGatewayResources(ir)
 	if len(errs) != 0 {
 		return i2gw.GatewayResources{}, errs
@@ -68,4 +66,5 @@ func (e *Emitter) Emit(ir emitterir.EmitterIR) (i2gw.GatewayResources, field.Err
 // ToNginxResources processes emitterIR and adds nginx-specific extensions to gatewayResources
 func (e *Emitter) ToNginxResources(ir emitterir.EmitterIR, gwResources *i2gw.GatewayResources) {
 	e.emitClientSettingsPolicies(ir, gwResources)
+	e.emitAccessPolicies(ir, gwResources)
 }
