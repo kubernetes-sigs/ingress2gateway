@@ -18,6 +18,8 @@ package nginx
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,9 +61,12 @@ type resolvedPolicies struct {
 	egressPol   *crds.Policy
 }
 
+// resolvePolicyRefs resolves policy lists ordered from outermost (VirtualServer spec) to innermost (route).
+// Later levels override earlier ones per policy type. For accessControl, entries within one level add up
+// (as NIC does) and a level that has accessControl replaces the outer one (as an nginx location overrides its server).
 func resolvePolicyRefs(
 	notify notifications.NotifyFunc,
-	refs []crds.PolicyReference,
+	levels [][]crds.PolicyReference,
 	defaultNS string,
 	owner client.Object,
 	st *storage,
@@ -70,45 +75,38 @@ func resolvePolicyRefs(
 ) resolvedPolicies {
 	var out resolvedPolicies
 
-	for _, ref := range refs {
-		if ref.Name == "" {
-			continue
-		}
-		ns := ref.Namespace
-		if ns == "" {
-			ns = defaultNS
-		}
-		polKey := types.NamespacedName{Namespace: ns, Name: ref.Name}
-		pol, exists := st.Policies[polKey]
-		if !exists || pol == nil {
-			notify(
-				notifications.WarningNotification,
-				fmt.Sprintf("Referenced Policy %s/%s was not found in input resources", ns, ref.Name),
-				owner,
-			)
-			continue
+	for _, refs := range levels {
+		outerIPRange := out.ipRange
+		out.ipRange = nil
+
+		for _, ref := range refs {
+			if ref.Name == "" {
+				continue
+			}
+			ns := ref.Namespace
+			if ns == "" {
+				ns = defaultNS
+			}
+			polKey := types.NamespacedName{Namespace: ns, Name: ref.Name}
+			pol, exists := st.Policies[polKey]
+			if !exists || pol == nil {
+				notify(
+					notifications.WarningNotification,
+					fmt.Sprintf("Referenced Policy %s/%s was not found in input resources", ns, ref.Name),
+					owner,
+				)
+				continue
+			}
+
+			applyPolicySpec(notify, pol, defaultNS, st, pIR, &out, warnedPolicies)
 		}
 
-		applyPolicySpec(notify, pol, defaultNS, st, pIR, &out, warnedPolicies)
+		if out.ipRange == nil {
+			out.ipRange = outerIPRange
+		}
 	}
 
 	return out
-}
-
-// mergePolicyRefs merges server-level and route-level PolicyReference lists.
-// In NIC, route-level policies override server-level policies of the same type; appending route-level
-// policies after server-level policies lets route-level values take precedence in applyPolicySpec.
-func mergePolicyRefs(serverRefs, routeRefs []crds.PolicyReference) []crds.PolicyReference {
-	if len(serverRefs) == 0 {
-		return routeRefs
-	}
-	if len(routeRefs) == 0 {
-		return serverRefs
-	}
-	merged := make([]crds.PolicyReference, 0, len(serverRefs)+len(routeRefs))
-	merged = append(merged, serverRefs...)
-	merged = append(merged, routeRefs...)
-	return merged
 }
 
 func applyPolicySpec(
@@ -128,15 +126,18 @@ func applyPolicySpec(
 
 	if spec.AccessControl != nil {
 		if len(spec.AccessControl.Allow) > 0 || len(spec.AccessControl.Deny) > 0 {
-			out.ipRange = &emitterir.IPRangeControl{
-				AllowList: append([]string(nil), spec.AccessControl.Allow...),
-				DenyList:  append([]string(nil), spec.AccessControl.Deny...),
-				Metadata: emitterir.NewExtensionFeatureMetadata(
-					fmt.Sprintf("Policy/%s/%s", pol.Namespace, pol.Name),
-					[]*field.Path{field.NewPath("spec", "accessControl")},
-					"IP access control policy is not supported by the selected emitter",
-				),
+			if out.ipRange == nil {
+				out.ipRange = &emitterir.IPRangeControl{
+					Metadata: emitterir.NewExtensionFeatureMetadata(
+						fmt.Sprintf("Policy/%s/%s", pol.Namespace, pol.Name),
+						[]*field.Path{field.NewPath("spec", "accessControl")},
+						"IP access control policy is not supported by the selected emitter",
+					),
+				}
 			}
+			// NIC adds up allow/deny entries of every accessControl policy in the same list.
+			out.ipRange.AllowList = append(out.ipRange.AllowList, spec.AccessControl.Allow...)
+			out.ipRange.DenyList = append(out.ipRange.DenyList, spec.AccessControl.Deny...)
 		}
 	}
 
@@ -424,6 +425,58 @@ func applyIngressMTLSToGateway(
 	gw.Spec.TLS.Frontend.Default.Validation = tlsValidation
 }
 
+// warnSharedFrontendMTLS reports ports where Gateway client-certificate validation (set from an ingressMTLS Policy)
+// also covers hosts that did not reference that Policy: Gateway API sets it per port, NIC set it per VirtualServer.
+func warnSharedFrontendMTLS(notify notifications.NotifyFunc, pIR *providerir.ProviderIR) {
+	for _, key := range sortedKeys(pIR.Gateways) {
+		gw := pIR.Gateways[key].Gateway
+		if gw.Spec.TLS == nil || gw.Spec.TLS.Frontend == nil {
+			continue
+		}
+		fe := gw.Spec.TLS.Frontend
+
+		// A PerPort entry replaces the Default for its port.
+		validated := func(port gatewayv1.PortNumber) bool {
+			for _, pp := range fe.PerPort {
+				if pp.Port == port {
+					return pp.TLS.Validation != nil
+				}
+			}
+			return fe.Default.Validation != nil
+		}
+
+		listenersByPort := map[gatewayv1.PortNumber][]string{}
+		hostsByPort := map[gatewayv1.PortNumber]map[string]bool{}
+		for _, l := range gw.Spec.Listeners {
+			if l.TLS == nil || (l.TLS.Mode != nil && *l.TLS.Mode != gatewayv1.TLSModeTerminate) || !validated(l.Port) {
+				continue
+			}
+			host := "*"
+			if l.Hostname != nil {
+				host = string(*l.Hostname)
+			}
+			if hostsByPort[l.Port] == nil {
+				hostsByPort[l.Port] = map[string]bool{}
+			}
+			hostsByPort[l.Port][host] = true
+			listenersByPort[l.Port] = append(listenersByPort[l.Port], string(l.Name))
+		}
+
+		for _, port := range slices.Sorted(maps.Keys(hostsByPort)) {
+			if len(hostsByPort[port]) < 2 {
+				continue
+			}
+			notify(
+				notifications.WarningNotification,
+				fmt.Sprintf("Gateway %s/%s: client certificate validation from an ingressMTLS Policy applies to every TLS listener on port %d (%s), "+
+					"not only the VirtualServer that referenced it; clients of the other hosts will be asked for a certificate",
+					gw.Namespace, gw.Name, port, strings.Join(listenersByPort[port], ", ")),
+				&gw,
+			)
+		}
+	}
+}
+
 func applyEgressMTLS(
 	notify notifications.NotifyFunc,
 	gw *gatewayv1.Gateway,
@@ -582,7 +635,14 @@ func applyIngressPolicyAnnotations(
 				refs = append(refs, crds.PolicyReference{Namespace: pNS, Name: pName})
 			}
 
-			resolved := resolvePolicyRefs(notify, refs, ing.Namespace, ing, st, pIR, warnedPolicies)
+			resolved := resolvePolicyRefs(notify, [][]crds.PolicyReference{refs}, ing.Namespace, ing, st, pIR, warnedPolicies)
+			if resolved.ingressMTLS != nil || resolved.egressMTLS != nil {
+				notify(
+					notifications.ErrorNotification,
+					"ingressMTLS/egressMTLS Policies referenced from Ingress annotations are not converted; configure client and backend certificates on the Gateway manually",
+					ing,
+				)
+			}
 			if len(resolved.filters) > 0 {
 				routeCtx.HTTPRoute.Spec.Rules[ruleIdx].Filters = append(routeCtx.HTTPRoute.Spec.Rules[ruleIdx].Filters, resolved.filters...)
 			}

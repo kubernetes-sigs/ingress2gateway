@@ -96,6 +96,7 @@ func (c *resourcesToIRConverter) convert(st *storage) (providerir.ProviderIR, ma
 	applyIngressPolicyAnnotations(c.notify, st, &ir, extByRoute, warnedPolicies)
 	convertVirtualServers(c.notify, st, c.ingressClass, &ir, extByRoute, warnedPolicies)
 	convertTransportServers(c.notify, st, c.ingressClass, &ir)
+	warnSharedFrontendMTLS(c.notify, &ir)
 
 	return ir, extByRoute, errorList
 }

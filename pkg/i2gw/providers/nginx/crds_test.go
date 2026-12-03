@@ -506,3 +506,137 @@ spec:
 	require.Contains(t, gwRes.TCPRoutes, types.NamespacedName{Namespace: "default", Name: "postgres-ts"})
 	require.Contains(t, gwRes.UDPRoutes, types.NamespacedName{Namespace: "default", Name: "dns-ts"})
 }
+
+func TestVirtualServerPolicySecurityEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	manifest := `
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata: {name: deny-a, namespace: default}
+spec:
+  accessControl: {deny: [1.1.1.1]}
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata: {name: deny-b, namespace: default}
+spec:
+  accessControl: {deny: [2.2.2.2]}
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata: {name: allow-internal, namespace: default}
+spec:
+  accessControl: {allow: [10.0.0.0/8]}
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata: {name: egress, namespace: default}
+spec:
+  egressMTLS: {tlsSecret: client-cert}
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata: {name: mtls, namespace: default}
+spec:
+  ingressMTLS: {clientCertSecret: client-ca}
+---
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata: {name: cafe, namespace: default}
+spec:
+  host: cafe.example.com
+  tls: {secret: cafe-tls}
+  policies: [{name: deny-a}, {name: deny-b}, {name: mtls}]
+  upstreams:
+  - {name: tea, service: tea, port: 80}
+  - {name: greeter, service: greeter, port: 50051, type: grpc}
+  routes:
+  - path: /tea
+    action: {pass: tea}
+  - path: /admin
+    policies: [{name: allow-internal}]
+    action: {pass: tea}
+  - path: /helloworld.Greeter
+    matches:
+    - conditions: [{header: x-version, value: v2}]
+      action: {pass: greeter}
+    action: {pass: greeter}
+  - path: /coffee
+    policies: [{name: egress}]
+    route: coffee
+---
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServerRoute
+metadata: {name: coffee, namespace: default}
+spec:
+  host: cafe.example.com
+  upstreams:
+  - {name: coffee, service: coffee, port: 443, tls: {enable: true}}
+  subroutes:
+  - path: /coffee
+    action: {pass: coffee}
+---
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata: {name: other, namespace: default}
+spec:
+  host: other.example.com
+  tls: {secret: other-tls}
+  upstreams:
+  - {name: web, service: web, port: 80}
+  routes:
+  - path: /
+    action: {pass: web}
+`
+
+	res, report, err := i2gw.ToGatewayAPIResources(context.Background(), "", strings.NewReader(manifest), []string{"nginx"}, "nginx", nil, true, true)
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	gwRes := res[0]
+
+	// accessControl entries in one list add up; a route-level accessControl replaces the spec-level one.
+	accessPolicies := map[string][]string{}
+	for _, ext := range gwRes.GatewayExtensions {
+		if ext.GetKind() != "AccessPolicy" {
+			continue
+		}
+		action, _, _ := unstructured.NestedString(ext.Object, "spec", "action")
+		rules, _, _ := unstructured.NestedSlice(ext.Object, "spec", "rules")
+		var addrs []string
+		for _, r := range rules {
+			addr, _, _ := unstructured.NestedString(r.(map[string]interface{}), "source", "ipAddress", "address")
+			addrs = append(addrs, addr)
+		}
+		accessPolicies[ext.GetName()+"/"+action] = addrs
+	}
+	assert.Equal(t, map[string][]string{
+		"cafe-access/Deny":          {"1.1.1.1", "2.2.2.2"},
+		"cafe-route-1-access/Allow": {"10.0.0.0/8"},
+		"coffee-access/Deny":        {"1.1.1.1", "2.2.2.2"},
+	}, accessPolicies)
+
+	// Egress client certificate from a policy inherited by a VirtualServerRoute reaches the Gateway.
+	gw := gwRes.Gateways[types.NamespacedName{Namespace: "default", Name: "nginx"}]
+	require.NotNil(t, gw.Spec.TLS)
+	require.NotNil(t, gw.Spec.TLS.Backend)
+	assert.Equal(t, gatewayv1.ObjectName("client-cert"), gw.Spec.TLS.Backend.ClientCertificateRef.Name)
+
+	// gRPC keeps header match conditions.
+	grpcRoute, ok := gwRes.GRPCRoutes[types.NamespacedName{Namespace: "default", Name: "cafe-grpc"}]
+	require.True(t, ok)
+	require.Len(t, grpcRoute.Spec.Rules, 2)
+	require.Len(t, grpcRoute.Spec.Rules[0].Matches[0].Headers, 1)
+	assert.Equal(t, "v2", grpcRoute.Spec.Rules[0].Matches[0].Headers[0].Value)
+	assert.Empty(t, grpcRoute.Spec.Rules[1].Matches[0].Headers)
+
+	var messages []string
+	for _, list := range report.Notifications() {
+		for _, n := range list {
+			messages = append(messages, n.Message)
+		}
+	}
+	all := strings.Join(messages, "\n")
+	assert.Contains(t, all, "not converted for gRPC upstreams")
+	assert.Contains(t, all, "applies to every TLS listener on port 443")
+}

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -231,7 +232,8 @@ func convertVirtualServers(
 			}
 		}
 
-		vsPolicies := resolvePolicyRefs(notify, vs.Spec.Policies, vs.Namespace, vs, st, pIR, warnedPolicies)
+		vsPolicyLevels := [][]crds.PolicyReference{vs.Spec.Policies}
+		vsPolicies := resolvePolicyRefs(notify, vsPolicyLevels, vs.Namespace, vs, st, pIR, warnedPolicies)
 		if vsPolicies.ingressMTLS != nil {
 			applyIngressMTLSToGateway(notify, &gwCtx.Gateway, vsPolicies.ingressPol, vsPolicies.ingressMTLS, httpsPort, warnedPolicies, pIR)
 		}
@@ -248,6 +250,7 @@ func convertVirtualServers(
 					notify,
 					vs,
 					r,
+					&gwCtx.Gateway,
 					gwName,
 					vs.Namespace,
 					httpListenerName,
@@ -270,7 +273,7 @@ func convertVirtualServers(
 				vs.Namespace,
 				vs.Spec.Host,
 				r,
-				vs.Spec.Policies,
+				vsPolicyLevels,
 				upstreamsByName,
 				&gwCtx.Gateway,
 				st,
@@ -475,6 +478,7 @@ func convertDelegatedVSRs(
 	notify notifications.NotifyFunc,
 	vs *crds.VirtualServer,
 	parentRoute crds.Route,
+	gw *gatewayv1.Gateway,
 	gwName, gwNS string,
 	httpListenerName, httpsListenerName gatewayv1.SectionName,
 	httpsOnly bool,
@@ -511,7 +515,7 @@ func convertDelegatedVSRs(
 		}
 	}
 
-	inheritedPolicies := mergePolicyRefs(vs.Spec.Policies, parentRoute.Policies)
+	inheritedPolicies := [][]crds.PolicyReference{vs.Spec.Policies, parentRoute.Policies}
 	crossNS := false
 
 	for _, vsr := range matched {
@@ -536,9 +540,8 @@ func convertDelegatedVSRs(
 			parentRef.Namespace = &ns
 		}
 
-		gwCtx := pIR.Gateways[types.NamespacedName{Namespace: gwNS, Name: gwName}]
 		vsrPols := resolvePolicyRefs(notify, inheritedPolicies, vsr.Namespace, vsr, st, pIR, warnedPolicies)
-		upstreamsByName := indexUpstreams(notify, vsr, vsr.Namespace, vs.Spec.Host, vsr.Spec.Upstreams, &gwCtx.Gateway, vsrPols.egressMTLS, vsrPols.egressPol, pIR, warnedPolicies)
+		upstreamsByName := indexUpstreams(notify, vsr, vsr.Namespace, vs.Spec.Host, vsr.Spec.Upstreams, gw, vsrPols.egressMTLS, vsrPols.egressPol, pIR, warnedPolicies)
 
 		var httpRules []builtHTTPRule
 		var grpcRules []gatewayv1.GRPCRouteRule
@@ -551,7 +554,7 @@ func convertDelegatedVSRs(
 				sub,
 				inheritedPolicies,
 				upstreamsByName,
-				&gwCtx.Gateway,
+				gw,
 				st,
 				pIR,
 				warnedPolicies,
@@ -559,8 +562,6 @@ func convertDelegatedVSRs(
 			httpRules = append(httpRules, rHttp...)
 			grpcRules = append(grpcRules, rGrpc...)
 		}
-
-		pIR.Gateways[types.NamespacedName{Namespace: gwNS, Name: gwName}] = gwCtx
 
 		routeBaseName := vsr.Name
 		if _, exists := pIR.HTTPRoutes[types.NamespacedName{Namespace: vsr.Namespace, Name: routeBaseName}]; exists {
@@ -579,7 +580,7 @@ func convertRouteToRules(
 	owner client.Object,
 	routeNS, host string,
 	r crds.Route,
-	inheritedPolicyRefs []crds.PolicyReference,
+	inheritedPolicyLevels [][]crds.PolicyReference,
 	upstreams map[string]crds.Upstream,
 	gw *gatewayv1.Gateway,
 	st *storage,
@@ -596,8 +597,8 @@ func convertRouteToRules(
 		notify(notifications.WarningNotification, fmt.Sprintf("Route %q dos (App Protect DoS) has no NGINX Gateway Fabric equivalent", r.Path), owner)
 	}
 
-	allPolicyRefs := mergePolicyRefs(inheritedPolicyRefs, r.Policies)
-	resolvedPol := resolvePolicyRefs(notify, allPolicyRefs, routeNS, owner, st, pIR, warnedPolicies)
+	policyLevels := append(slices.Clip(inheritedPolicyLevels), r.Policies)
+	resolvedPol := resolvePolicyRefs(notify, policyLevels, routeNS, owner, st, pIR, warnedPolicies)
 
 	basePathMatch, rawCleanPath := parseNICRoutePath(notify, owner, r.Path)
 
@@ -901,16 +902,40 @@ func buildRuleFromActionOrSplits(
 	}
 
 	if isGRPC {
+		// GRPCRoute has no emitter IR for these, so say so instead of silently dropping access control or auth.
+		if pol.ipRange != nil || pol.cors != nil || len(pol.filters) > 0 {
+			notify(
+				notifications.ErrorNotification,
+				fmt.Sprintf("Route %q: accessControl, cors, hsts and externalAuth Policies are not converted for gRPC upstreams; secure the GRPCRoute manually", cleanPath),
+				owner,
+			)
+		}
+
 		var grpcMatches []gatewayv1.GRPCRouteMatch
+		gm := gatewayv1.GRPCRouteMatch{}
 		svc, method := common.ParseGRPCServiceMethod(cleanPath)
 		if svc != "" || method != "" {
-			gm := gatewayv1.GRPCRouteMatch{Method: &gatewayv1.GRPCMethodMatch{}}
+			gm.Method = &gatewayv1.GRPCMethodMatch{}
 			if svc != "" {
 				gm.Method.Service = &svc
 			}
 			if method != "" {
 				gm.Method.Method = &method
 			}
+		}
+		for _, m := range matches {
+			for _, h := range m.Headers {
+				gm.Headers = append(gm.Headers, gatewayv1.GRPCHeaderMatch{
+					Type:  (*gatewayv1.GRPCHeaderMatchType)(h.Type),
+					Name:  gatewayv1.GRPCHeaderName(h.Name),
+					Value: h.Value,
+				})
+			}
+			if len(m.QueryParams) > 0 || m.Method != nil {
+				notify(notifications.WarningNotification, fmt.Sprintf("Route %q: argument and $request_method match conditions do not apply to gRPC and were omitted", cleanPath), owner)
+			}
+		}
+		if gm.Method != nil || len(gm.Headers) > 0 {
 			grpcMatches = append(grpcMatches, gm)
 		}
 		return nil, &gatewayv1.GRPCRouteRule{
