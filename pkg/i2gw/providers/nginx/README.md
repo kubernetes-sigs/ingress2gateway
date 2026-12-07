@@ -28,6 +28,9 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * `nginx.org/hsts-max-age` - HSTS max-age directive
 * `nginx.org/hsts-include-subdomains` - HSTS includeSubDomains directive
 * `nginx.org/client-max-body-size` - Set maximum request body size
+* `nginx.org/proxy-connect-timeout` - Maximum time to establish a connection to the upstream
+* `nginx.org/proxy-read-timeout` - Maximum idle time between successive reads to the upstream
+* `nginx.org/proxy-send-timeout` - Maximum idle time between successive writes to the upstream
 
 ## Usage
 
@@ -57,6 +60,14 @@ ingress2gateway print --providers=nginx --input-file=nginx-ingress.yaml
 | `ingress.kubernetes.io/ssl-redirect` | HTTPRoute RequestRedirect filter  |
 | `nginx.org/hsts*`                    | HTTPRoute ResponseHeaderModifier  |
 | `nginx.org/client-max-body-size`     | ClientSettingsPolicy (NGINX Gateway Fabric)  |
+| `nginx.org/proxy-connect-timeout`    | ProxySettingsPolicy (NGINX Gateway Fabric) |
+| `nginx.org/proxy-read-timeout`       | ProxySettingsPolicy (NGINX Gateway Fabric) |
+| `nginx.org/proxy-send-timeout`       | ProxySettingsPolicy (NGINX Gateway Fabric) |
+
+Proxy timeout annotations are converted for HTTPRoute backends only. If an Ingress
+also uses `nginx.org/grpc-services`, the provider emits a warning because NGINX
+Gateway Fabric does not currently support equivalent gRPC timeouts; conversion
+continues without applying those timeouts to the resulting GRPCRoute.
 
 ## SSL Redirect Behavior
 

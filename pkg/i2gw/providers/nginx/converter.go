@@ -46,6 +46,7 @@ func newResourcesToIRConverter(notify notifications.NotifyFunc) *resourcesToIRCo
 			annotations.SSLServicesFeature,
 			annotations.GRPCServicesFeature,
 			annotations.BodySizeFeature,
+			annotations.ProxyTimeoutsFeature,
 		},
 		implementationSpecificOptions: i2gw.ProviderImplementationSpecificOptions{},
 		notify:                        notify,
