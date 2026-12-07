@@ -51,6 +51,11 @@ const (
 
 	// Body Size Annotations
 	nginxClientMaxBodySizeAnnotation = nginxOrgPrefix + "client-max-body-size"
+
+	// Proxy timeout annotations
+	nginxProxyConnectTimeoutAnnotation = nginxOrgPrefix + "proxy-connect-timeout"
+	nginxProxyReadTimeoutAnnotation    = nginxOrgPrefix + "proxy-read-timeout"
+	nginxProxySendTimeoutAnnotation    = nginxOrgPrefix + "proxy-send-timeout"
 )
 
 // NginxIngressClass class name

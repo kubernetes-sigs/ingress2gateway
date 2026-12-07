@@ -263,3 +263,34 @@ func TestNginxClientMaxBodySize(t *testing.T) {
 		})
 	})
 }
+
+func TestNginxProxyTimeouts(t *testing.T) {
+	t.Parallel()
+	// The standard emitter has no Gateway API equivalent for the upstream proxy timeouts, so they
+	// are dropped and only routing is expected to work. See TestNginxEmitterProxySettingsPolicy
+	// for the NGINX Gateway Fabric specific conversion.
+	t.Run("routing still works with the standard emitter", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.IstioName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithAnnotation("nginx.org/proxy-connect-timeout", "10s").
+					WithAnnotation("nginx.org/proxy-read-timeout", "30s").
+					WithAnnotation("nginx.org/proxy-send-timeout", "30s").
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {
+					&framework.HTTPRequestVerifier{
+						Path:      "/hostname",
+						BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+					},
+				},
+			},
+		})
+	})
+}

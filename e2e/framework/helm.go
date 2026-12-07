@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 	"time"
 
 	"helm.sh/helm/v4/pkg/action"
@@ -29,6 +30,10 @@ import (
 	"helm.sh/helm/v4/pkg/kube"
 	"helm.sh/helm/v4/pkg/registry"
 )
+
+// Helm is not safe to initialize concurrently: its plugin loader lazily initializes
+// Wazero global state, which is detected as a data race by the e2e race-enabled tests.
+var helmMu sync.Mutex
 
 // InstallChart installs a Helm chart with the given configuration.
 func InstallChart(
@@ -44,6 +49,9 @@ func InstallChart(
 	skipCRDs bool,
 	values map[string]interface{},
 ) error {
+	helmMu.Lock()
+	defer helmMu.Unlock()
+
 	cfg := new(action.Configuration)
 	if err := cfg.Init(settings.RESTClientGetter(), namespace, os.Getenv("HELM_DRIVER")); err != nil {
 		return fmt.Errorf("initializing helm config: %w", err)
@@ -94,6 +102,9 @@ func InstallChart(
 
 // UninstallChart uninstalls a Helm release.
 func UninstallChart(ctx context.Context, settings *cli.EnvSettings, releaseName, namespace string) error {
+	helmMu.Lock()
+	defer helmMu.Unlock()
+
 	// Helm's Uninstall action doesn't support context so we can only check before starting.
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("context canceled before uninstall: %w", err)

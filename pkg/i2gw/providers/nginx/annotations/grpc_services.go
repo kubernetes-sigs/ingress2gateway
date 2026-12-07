@@ -17,6 +17,8 @@ limitations under the License.
 package annotations
 
 import (
+	"strings"
+
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -49,6 +51,7 @@ func GRPCServicesFeature(notify notifications.NotifyFunc, ingresses []networking
 //nolint:unparam // ErrorList return type maintained for consistency
 func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress networkingv1.Ingress, grpcServices string, ir *providerir.ProviderIR) field.ErrorList {
 	var errs field.ErrorList //nolint:unparam // ErrorList return type maintained for consistency
+	proxyTimeoutWarningSent := false
 
 	// Parse comma-separated service names that should use gRPC
 	services := splitAndTrimCommaList(grpcServices)
@@ -140,6 +143,15 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 
 		// Create GRPCRoute if we have any gRPC rules
 		if len(grpcRouteRules) > 0 {
+			if !proxyTimeoutWarningSent && hasProxyTimeoutAnnotations(ingress) {
+				notify(
+					notifications.WarningNotification,
+					"Proxy timeout annotations are not supported for gRPC routes by NGINX Gateway Fabric; proxy timeouts will not be converted for gRPC routes.",
+					&ingress,
+				)
+				proxyTimeoutWarningSent = true
+			}
+
 			var hostnames []gatewayv1.Hostname
 			if rule.Host != "" {
 				hostnames = []gatewayv1.Hostname{gatewayv1.Hostname(rule.Host)}
@@ -193,6 +205,20 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 	}
 
 	return errs
+}
+
+func hasProxyTimeoutAnnotations(ingress networkingv1.Ingress) bool {
+	for _, annotation := range []string{
+		nginxProxyConnectTimeoutAnnotation,
+		nginxProxyReadTimeoutAnnotation,
+		nginxProxySendTimeoutAnnotation,
+	} {
+		if strings.TrimSpace(ingress.Annotations[annotation]) != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // findAndConvertFiltersForGRPCPath finds the HTTP rule that matches the given path and converts its filters to gRPC filters

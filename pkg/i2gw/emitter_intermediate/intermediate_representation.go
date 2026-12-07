@@ -113,6 +113,11 @@ type HTTPRouteContext struct {
 	// This is provider-neutral and applied by each custom emitter.
 	BodySizeByRuleIdx map[int]*BodySize
 
+	// ProxyTimeoutsByRuleIdx maps HTTPRoute rule indices to upstream proxy timeout intent.
+	// This is populated by providers that support upstream proxy timeouts (e.g. via annotations)
+	// and is applied by each custom emitter.
+	ProxyTimeoutsByRuleIdx map[int]*ProxyTimeouts
+
 	// CorsPolicyByRuleIdx maps HTTPRoute rule indices to CORS policy intent.
 	// This map is populated by providers that support CORS (e.g., via annotations) and is
 	// applied by the CommonEmitter. This separation allows the CORS logic to be provider-neutral
@@ -149,6 +154,13 @@ type TCPTimeouts struct {
 	Connect *gatewayv1.Duration
 	Read    *gatewayv1.Duration
 	Write   *gatewayv1.Duration
+}
+
+// ProxyTimeouts holds upstream proxy timeout configuration for a single HTTPRoute rule.
+type ProxyTimeouts struct {
+	Connect *gatewayv1.Duration
+	Read    *gatewayv1.Duration
+	Send    *gatewayv1.Duration
 }
 
 // PathRewrite represents provider-neutral path rewrite intent.
