@@ -35,14 +35,15 @@ import (
 
 // setupTestEnv wraps framework.SetupTestEnv with the concrete deploy functions defined in this
 // package. The returned TestEnv can be used for additional test-specific setup before calling Run().
-func setupTestEnv(t *testing.T, providers []string, gatewayImplementation string) *framework.TestEnv {
-	return framework.SetupTestEnv(t, providers, gatewayImplementation, deployProviders, deployGatewayImplementation)
+func setupTestEnv(t *testing.T, providers []string, gatewayImplementation string, opts framework.DeployOptions) *framework.TestEnv {
+	return framework.SetupTestEnv(t, providers, gatewayImplementation, opts, deployProviders, deployGatewayImplementation)
 }
 
 // runTestCase is a convenience wrapper for tests that don't need custom setup between environment
 // creation and test execution.
 func runTestCase(t *testing.T, tc *framework.TestCase) {
-	setupTestEnv(t, tc.Providers, tc.GatewayImplementation).Run(tc)
+	setupTestEnv(t, tc.Providers, tc.GatewayImplementation,
+		framework.DeployOptions{NginxCustomResources: tc.NginxCustomResources}).Run(tc)
 }
 
 func deployProviders(
@@ -53,6 +54,7 @@ func deployProviders(
 	kubeconfig string,
 	providers []string,
 	gwImpl string,
+	opts framework.DeployOptions,
 	skipCleanup bool,
 ) []framework.Resource {
 	var resources []framework.Resource
@@ -79,10 +81,17 @@ func deployProviders(
 				return provider.DeployTraefik(ctx, t, k8sClient, kubeconfig, ns, skipCleanup)
 			})
 		case nginx.Name:
-			ns := fmt.Sprintf("%s-nginx-ingress", framework.E2EPrefix)
-			r = framework.GlobalResourceManager.Acquire(nginx.Name, func() (framework.CleanupFunc, error) {
-				return provider.DeployNginxIngress(ctx, t, k8sClient, kubeconfig, ns, skipCleanup)
-			})
+			if opts.NginxCustomResources {
+				ns := fmt.Sprintf("%s-nginx-ingress-crd", framework.E2EPrefix)
+				r = framework.GlobalResourceManager.Acquire("nginx-crd", func() (framework.CleanupFunc, error) {
+					return provider.DeployNginxIngressWithCRDs(ctx, t, k8sClient, kubeconfig, ns, skipCleanup)
+				})
+			} else {
+				ns := fmt.Sprintf("%s-nginx-ingress", framework.E2EPrefix)
+				r = framework.GlobalResourceManager.Acquire(nginx.Name, func() (framework.CleanupFunc, error) {
+					return provider.DeployNginxIngress(ctx, t, k8sClient, kubeconfig, ns, skipCleanup)
+				})
+			}
 		default:
 			t.Fatalf("Unknown ingress provider: %s", p)
 		}
