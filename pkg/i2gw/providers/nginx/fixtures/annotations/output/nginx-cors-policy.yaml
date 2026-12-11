@@ -1,0 +1,89 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1fc4a94
+  name: nginx
+  namespace: default
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: webapp.example.com
+    name: webapp-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1fc4a94
+  name: webapp-b-webapp-example-com
+  namespace: default
+spec:
+  hostnames:
+  - webapp.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: webapp-svc
+      port: 80
+    filters:
+    - cors:
+        allowMethods:
+        - GET
+        allowOrigins:
+        - https://*.example.com
+        maxAge: 86400
+      type: CORS
+    matches:
+    - path:
+        type: PathPrefix
+        value: /api
+  - backendRefs:
+    - name: webapp-svc
+      port: 80
+    filters:
+    - cors:
+        allowCredentials: true
+        allowHeaders:
+        - Content-Type
+        - Authorization
+        allowMethods:
+        - GET
+        - POST
+        allowOrigins:
+        - https://example.com
+        exposeHeaders:
+        - X-Request-Id
+        maxAge: 3600
+      type: CORS
+    matches:
+    - path:
+        type: PathPrefix
+        value: /test
+  - backendRefs:
+    - name: webapp-svc
+      port: 80
+    filters:
+    - cors:
+        allowCredentials: true
+        allowHeaders:
+        - Content-Type
+        - Authorization
+        allowMethods:
+        - GET
+        - POST
+        allowOrigins:
+        - https://example.com
+        exposeHeaders:
+        - X-Request-Id
+        maxAge: 3600
+      type: CORS
+    matches:
+    - path:
+        type: PathPrefix
+        value: /prod
+status:
+  parents: []

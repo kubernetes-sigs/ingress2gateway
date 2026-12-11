@@ -140,6 +140,22 @@ with the `framework.NginxIngressClass` (`nginx-ic`) class instead. Tests using t
 provider must set that class on their ingresses and pass it to i2gw via
 `nginx.NginxIngressClassFlag`.
 
+### NGINX custom resources (Policy)
+
+The default NGINX Ingress Controller runs with custom resources disabled, so `Policy`,
+`VirtualServer` and the other `k8s.nginx.org` CRDs are not installed. Tests that need them opt in
+with `TestCase.NginxCustomResources = true`. This deploys a second controller (Helm release
+`nginx-ingress-crd`, namespace `i2gw-nginx-ingress-crd`) with custom resources enabled and the
+CRDs installed. It is only deployed for test runs that include such a test.
+
+Ingresses in these tests must use the `framework.NginxCRDIngressClass` (`nginx-ic-crd`) class, and 
+that class must be passed to i2gw via `nginx.NginxIngressClassFlag`.
+
+Use `TestCase.Resources` to create arbitrary objects (such as NGINX Policies) in the app namespace
+before the ingresses are created. `framework.CORSPolicy(...)` builds a `Policy` with a
+`spec.cors` section; reference it from an ingress with the `nginx.org/policies` annotation. See
+`provider_nginx_cors_test.go` for an example.
+
 ### Auto-generated host field
 
 Setting the `Host` field in ingress rules and in verifiers is optional. When omitted, a random

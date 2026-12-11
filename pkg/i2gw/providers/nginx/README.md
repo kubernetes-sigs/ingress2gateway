@@ -10,6 +10,7 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 
 * **Ingress** - Core Kubernetes Ingress resources with NGINX-specific annotations
 * **Service** - Kubernetes Services referenced by Ingress backend configurations
+* **Policy** (`k8s.nginx.org/v1`) - Currently only `spec.cors`, attached to an Ingress with the `nginx.org/policies` annotation
 
 ## Supported Annotations
 
@@ -28,6 +29,7 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * `nginx.org/hsts-max-age` - HSTS max-age directive
 * `nginx.org/hsts-include-subdomains` - HSTS includeSubDomains directive
 * `nginx.org/client-max-body-size` - Set maximum request body size
+* `nginx.org/policies` - Attach Policy resources to an Ingress (only `spec.cors` is converted)
 
 ## Usage
 
@@ -57,6 +59,7 @@ ingress2gateway print --providers=nginx --input-file=nginx-ingress.yaml
 | `ingress.kubernetes.io/ssl-redirect` | HTTPRoute RequestRedirect filter  |
 | `nginx.org/hsts*`                    | HTTPRoute ResponseHeaderModifier  |
 | `nginx.org/client-max-body-size`     | ClientSettingsPolicy (NGINX Gateway Fabric)  |
+| `Policy` (`spec.cors`)               | HTTPRoute CORS filter             |
 
 ## SSL Redirect Behavior
 
@@ -64,6 +67,16 @@ The provider supports two SSL redirect annotations with identical behavior:
 
 * **`nginx.org/redirect-to-https`** - Redirects all HTTP traffic to HTTPS with a 301 status code
 * **`ingress.kubernetes.io/ssl-redirect`** - Redirects all HTTP traffic to HTTPS with a 301 status code (legacy compatibility)
+
+## CORS Policy Behavior
+
+`Policy` resources with `spec.cors` are converted to an HTTPRoute `CORS` filter on every rule of the Ingress that references them through `nginx.org/policies`. References may be `name` or `namespace/name`, separated by commas.
+
+* `maxAge` defaults to `86400` when omitted. Gateway API's own default of 5 seconds would otherwise apply.
+* Origins and methods that Gateway API cannot express are dropped with a warning. `*` mixed with other values collapses to `*`.
+* `allowOrigin: "*"` together with `allowCredentials: true` is skipped with a warning, as NGINX Ingress Controller rejects it too.
+* If several CORS policies are referenced, only the first is used.
+* Policies in other namespaces are not found when `-n` limits the input. A warning is printed.
 
 ## Contributing
 

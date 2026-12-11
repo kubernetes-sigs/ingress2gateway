@@ -17,6 +17,7 @@ limitations under the License.
 package nginx
 
 import (
+	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/providers/nginx/crds"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -24,6 +25,7 @@ import (
 type storage struct {
 	Ingresses    map[types.NamespacedName]*networkingv1.Ingress
 	ServicePorts map[types.NamespacedName]map[string]int32
+	Policies     map[types.NamespacedName]*crds.Policy
 }
 
 // newResourceStorage creates a new storage instance
@@ -31,5 +33,6 @@ func newResourceStorage() *storage {
 	return &storage{
 		Ingresses:    map[types.NamespacedName]*networkingv1.Ingress{},
 		ServicePorts: map[types.NamespacedName]map[string]int32{},
+		Policies:     map[types.NamespacedName]*crds.Policy{},
 	}
 }

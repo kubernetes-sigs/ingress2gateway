@@ -21,8 +21,11 @@ import (
 	"testing"
 
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw"
+	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/providers/nginx/crds"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 )
 
 const ingressesWithMixedClasses = `
@@ -99,6 +102,125 @@ func TestResourceReader_FiltersByIngressClass_FromFile(t *testing.T) {
 			for key := range storage.Ingresses {
 				assert.Equal(t, tt.wantIngress, key.Name)
 			}
+		})
+	}
+}
+
+const mixedResourcesWithoutPolicies = `
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ing
+  namespace: default
+spec:
+  ingressClassName: nginx
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: svc
+            port:
+              number: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: svc
+  namespace: default
+spec:
+  ports:
+  - name: http
+    port: 80
+`
+
+func TestResourceReader_ReadsPolicies_FromFile(t *testing.T) {
+	t.Parallel()
+
+	const nginxPolicy = `
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: cors-policy
+  namespace: default
+spec:
+  cors:
+    allowOrigin: ["https://example.com"]
+    allowMethods: ["GET"]
+    allowCredentials: true
+    maxAge: 600
+`
+	const foreignPolicy = `
+apiVersion: other.example.com/v1
+kind: Policy
+metadata:
+  name: foreign
+  namespace: default
+spec:
+  cors:
+    allowOrigin: ["*"]
+`
+
+	tests := []struct {
+		name         string
+		input        string
+		namespace    string
+		wantPolicies []types.NamespacedName
+		wantCORS     *crds.CORS // expected spec.cors of cors-policy, if present
+		wantServices int
+	}{
+		{
+			name:         "mixed file stores only the NGINX Policy",
+			input:        mixedResourcesWithoutPolicies + "---" + nginxPolicy + "---" + foreignPolicy,
+			wantPolicies: []types.NamespacedName{{Namespace: "default", Name: "cors-policy"}},
+			wantCORS: &crds.CORS{
+				AllowOrigin:      []string{"https://example.com"},
+				AllowMethods:     []string{"GET"},
+				AllowCredentials: ptr.To(true),
+				MaxAge:           ptr.To(int32(600)),
+			},
+			wantServices: 1,
+		},
+		{
+			name:         "other project's Policy kind is ignored",
+			input:        foreignPolicy,
+			wantPolicies: nil,
+		},
+		{
+			name:         "namespace flag excludes policies from other namespaces",
+			input:        nginxPolicy,
+			namespace:    "other",
+			wantPolicies: nil,
+		},
+		{
+			name:         "no policies",
+			input:        mixedResourcesWithoutPolicies,
+			wantPolicies: nil,
+			wantServices: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rr := newResourceReader(&i2gw.ProviderConf{Namespace: tt.namespace})
+			s, err := rr.readResourcesFromFile(strings.NewReader(tt.input))
+			require.NoError(t, err)
+
+			assert.Len(t, s.Policies, len(tt.wantPolicies))
+			for _, key := range tt.wantPolicies {
+				require.Contains(t, s.Policies, key)
+			}
+			if tt.wantCORS != nil {
+				got := s.Policies[tt.wantPolicies[0]]
+				require.NotNil(t, got.Spec.CORS)
+				assert.Equal(t, tt.wantCORS, got.Spec.CORS)
+			}
+			assert.Len(t, s.ServicePorts, tt.wantServices,
+				"input must be buffered so services are read after ingresses")
 		})
 	}
 }

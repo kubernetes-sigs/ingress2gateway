@@ -62,7 +62,7 @@ func TestIngressNGINXBackendTLS(t *testing.T) {
 
 			providers := []string{ingressnginx.Name}
 			gwImpl := implementation.IstioName
-			env := setupTestEnv(t, providers, gwImpl)
+			env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 			svcHost := fmt.Sprintf("%s.%s.svc.cluster.local", framework.DummyAppName1, env.Namespace)
 			tlsSecrets, err := framework.GenerateBackendTLSSecrets(framework.BackendServerSecretName, framework.BackendCASecretName, env.Namespace, svcHost)
 			require.NoError(t, err, "generating backend TLS secrets")
@@ -117,7 +117,7 @@ func TestIngressNGINXBackendTLS(t *testing.T) {
 
 			providers := []string{ingressnginx.Name}
 			gwImpl := implementation.IstioName
-			env := setupTestEnv(t, providers, gwImpl)
+			env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 			svcHost := fmt.Sprintf("%s.%s.svc.cluster.local", framework.DummyAppName1, env.Namespace)
 			tlsSecrets, err := framework.GenerateBackendTLSSecrets(framework.BackendServerSecretName, framework.BackendCASecretName, env.Namespace, svcHost)
 			require.NoError(t, err, "generating backend TLS secrets")
@@ -173,7 +173,7 @@ func TestIngressNGINXBackendTLS(t *testing.T) {
 
 			providers := []string{ingressnginx.Name}
 			gwImpl := implementation.IstioName
-			env := setupTestEnv(t, providers, gwImpl)
+			env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 			svcHost := fmt.Sprintf("%s.%s.svc.cluster.local", framework.DummyAppName1, env.Namespace)
 			tlsSecrets, err := framework.GenerateBackendTLSSecrets(framework.BackendServerSecretName, framework.BackendCASecretName, env.Namespace, svcHost)
 			require.NoError(t, err, "generating backend TLS secrets")
@@ -1702,7 +1702,7 @@ func TestIngressNGINXSSLPassthrough(t *testing.T) {
 
 		providers := []string{ingressnginx.Name}
 		gwImpl := implementation.IstioName
-		env := setupTestEnv(t, providers, gwImpl)
+		env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 
 		env.Run(&framework.TestCase{
 			Providers:             providers,
@@ -1759,7 +1759,7 @@ func TestIngressNGINXSSLPassthrough(t *testing.T) {
 
 		providers := []string{ingressnginx.Name}
 		gwImpl := implementation.IstioName
-		env := setupTestEnv(t, providers, gwImpl)
+		env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 
 		env.Run(&framework.TestCase{
 			Providers:             providers,
@@ -1835,7 +1835,7 @@ func TestIngressNGINXSSLPassthrough(t *testing.T) {
 
 		providers := []string{ingressnginx.Name}
 		gwImpl := implementation.IstioName
-		env := setupTestEnv(t, providers, gwImpl)
+		env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 
 		env.Run(&framework.TestCase{
 			Providers:             providers,
@@ -1903,7 +1903,7 @@ func TestIngressNGINXSSLPassthrough(t *testing.T) {
 
 		providers := []string{ingressnginx.Name}
 		gwImpl := implementation.IstioName
-		env := setupTestEnv(t, providers, gwImpl)
+		env := setupTestEnv(t, providers, gwImpl, framework.DeployOptions{})
 
 		env.Run(&framework.TestCase{
 			Providers:             providers,

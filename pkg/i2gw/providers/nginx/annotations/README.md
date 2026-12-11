@@ -16,6 +16,7 @@ This directory contains the implementation of [NGINX Ingress Controller](https:/
 - **`path_matching.go`** - Path regex matching (`path-regex`)
 - **`path_rewrite.go`** - URL rewriting (`rewrites`)
 - **`ssl_redirect.go`** - SSL/HTTPS redirects (`redirect-to-https`)
+- **`cors_policy.go`** - CORS from `Policy` resources (`policies`)
 
 ## Exported Functions
 
@@ -30,6 +31,7 @@ Each annotation file exports a main feature function:
 - `PathRegexFeature` - Processes path regex annotations
 - `RewriteTargetFeature` - Processes URL rewrite annotations
 - `SSLRedirectFeature` - Processes SSL redirect annotations
+- `CORSPolicyFeature` - Processes CORS `Policy` resources attached with the `nginx.org/policies` annotation. It is built from the policy store, so it is invoked directly from `../converter.go` before the other features rather than listed in `featureParsers`.
 
 ## Testing
 
