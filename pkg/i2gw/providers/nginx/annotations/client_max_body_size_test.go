@@ -226,55 +226,6 @@ func TestParseClientMaxBodySize(t *testing.T) {
 	}
 }
 
-func TestIngressForRule(t *testing.T) {
-	t.Parallel()
-	ingress := &networkingv1.Ingress{}
-
-	tests := []struct {
-		name    string
-		sources []providerir.BackendSource
-		want    *networkingv1.Ingress
-	}{
-		{
-			name: "finds ingress source",
-			sources: []providerir.BackendSource{
-				{Ingress: ingress},
-			},
-			want: ingress,
-		},
-		{
-			name: "does not find ingress source",
-			sources: []providerir.BackendSource{
-				{Ingress: nil},
-			},
-			want: nil,
-		},
-		{
-			name:    "empty sources",
-			sources: nil,
-			want:    nil,
-		},
-		{
-			name: "return firtst ingress source",
-			sources: []providerir.BackendSource{
-				{Ingress: nil},
-				{Ingress: ingress},
-			},
-			want: ingress,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := ingressForRule(tt.sources)
-			if got != tt.want {
-				t.Errorf("got %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestBodySizeFeature(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -68,3 +68,38 @@ func TestNginxEmitterClientSettingsPolicy(t *testing.T) {
 		})
 	})
 }
+
+const nginxLocationSnippet = "add_header X-Location-Snippet applied always;"
+
+func TestNginxEmitterLocationSnippets(t *testing.T) {
+	t.Parallel()
+	snippetHeader := framework.HeaderMatch{
+		Name:     "X-Location-Snippet",
+		Patterns: []*framework.MaybeNegativePattern{{Pattern: regexp.MustCompile(`^applied$`)}},
+	}
+
+	t.Run("location-snippets produces SnippetsFilter", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.NginxGatewayFabricName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Emitter:               nginxEmitterName,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithAnnotation("nginx.org/location-snippets", nginxLocationSnippet).
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {
+					&framework.HTTPRequestVerifier{
+						Path:          "/hostname",
+						BodyRegex:     regexp.MustCompile("^" + framework.DummyAppName1),
+						HeaderMatches: []framework.HeaderMatch{snippetHeader},
+					},
+				},
+			},
+		})
+	})
+}

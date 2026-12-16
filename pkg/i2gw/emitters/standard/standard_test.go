@@ -18,6 +18,7 @@ package standard_emitter
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -29,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -332,5 +334,54 @@ func Test_ToGatewayResources(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func Test_Emit_WarnsOnDroppedLocationSnippets(t *testing.T) {
+	snippets := &emitterir.Snippets{
+		Source: types.NamespacedName{Namespace: "default", Name: "cafe"},
+		Value:  "add_header X-Test value;",
+		Metadata: emitterir.NewExtensionFeatureMetadata(
+			"default/cafe",
+			[]*field.Path{field.NewPath("default", "cafe", "metadata", "annotations", `"nginx.org/location-snippets"`)},
+			"location snippets are not supported by this emitter",
+		),
+	}
+	httpKey := types.NamespacedName{Namespace: "default", Name: "cafe-http"}
+	grpcKey := types.NamespacedName{Namespace: "default", Name: "cafe-grpc"}
+	ir := emitterir.EmitterIR{
+		HTTPRoutes: map[types.NamespacedName]emitterir.HTTPRouteContext{
+			httpKey: {
+				HTTPRoute: gatewayv1.HTTPRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: httpKey.Name, Namespace: httpKey.Namespace},
+					Spec:       gatewayv1.HTTPRouteSpec{Rules: []gatewayv1.HTTPRouteRule{{}, {}}},
+				},
+				LocationSnippetsByRuleIdx: map[int]*emitterir.Snippets{0: snippets, 1: snippets},
+			},
+		},
+		GRPCRoutes: map[types.NamespacedName]emitterir.GRPCRouteContext{
+			grpcKey: {
+				GRPCRoute: gatewayv1.GRPCRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: grpcKey.Name, Namespace: grpcKey.Namespace},
+					Spec:       gatewayv1.GRPCRouteSpec{Rules: []gatewayv1.GRPCRouteRule{{}}},
+				},
+				LocationSnippetsByRuleIdx: map[int]*emitterir.Snippets{0: snippets},
+			},
+		},
+	}
+
+	var warnings []string
+	emitter := Emitter{notify: func(level notifications.MessageType, message string, _ ...client.Object) {
+		if level == notifications.WarningNotification && strings.Contains(message, "location-snippets") {
+			warnings = append(warnings, message)
+		}
+	}}
+	if _, errs := emitter.Emit(ir); len(errs) != 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+
+	// One warning per rule with dropped snippets.
+	if len(warnings) != 3 {
+		t.Fatalf("expected 3 snippet warnings, got %d: %v", len(warnings), warnings)
 	}
 }

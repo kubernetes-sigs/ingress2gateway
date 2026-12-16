@@ -17,11 +17,16 @@ limitations under the License.
 package nginx
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
+	ngfv1alpha1 "github.com/nginx/nginx-gateway-fabric/v2/apis/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw"
 	emitterir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/emitter_intermediate"
@@ -141,4 +146,99 @@ func (e *Emitter) emitClientSettingsPolicies(ir emitterir.EmitterIR, gatewayReso
 			ir.HTTPRoutes[routeKey] = route
 		}
 	}
+}
+
+// emitSnippetsFilter emits one SnippetsFilter per source Ingress with location snippets, and attaches
+// it via an ExtensionRef filter to every HTTPRoute and GRPCRoute rule generated from that Ingress.
+func (e *Emitter) emitSnippetsFilter(ir emitterir.EmitterIR, gatewayResources *i2gw.GatewayResources) {
+	filters := map[types.NamespacedName]*ngfv1alpha1.SnippetsFilter{}
+
+	// filterFor returns the name of the SnippetsFilter for the snippet's source Ingress, creating it on first use.
+	filterFor := func(snippets *emitterir.Snippets) string {
+		key := types.NamespacedName{
+			Namespace: snippets.Source.Namespace,
+			Name:      fmt.Sprintf("%s-location-snippets", snippets.Source.Name),
+		}
+		if _, exists := filters[key]; !exists {
+			filters[key] = EmitSnippetsFilter(key.Name, key.Namespace, snippets.Value)
+		}
+		return key.Name
+	}
+
+	for _, routeKey := range sortedRouteKeys(ir.HTTPRoutes) {
+		routeCtx := ir.HTTPRoutes[routeKey]
+		if len(routeCtx.LocationSnippetsByRuleIdx) == 0 {
+			continue
+		}
+
+		route := gatewayResources.HTTPRoutes[routeKey]
+		rules := slices.Clone(route.Spec.Rules)
+		for _, ruleIdx := range slices.Sorted(maps.Keys(routeCtx.LocationSnippetsByRuleIdx)) {
+			snippets := routeCtx.LocationSnippetsByRuleIdx[ruleIdx]
+			if snippets == nil || ruleIdx < 0 || ruleIdx >= len(rules) {
+				continue
+			}
+
+			rules[ruleIdx].Filters = append(slices.Clone(rules[ruleIdx].Filters), gatewayv1.HTTPRouteFilter{
+				Type:         gatewayv1.HTTPRouteFilterExtensionRef,
+				ExtensionRef: snippetsFilterExtensionRef(filterFor(snippets)),
+			})
+		}
+		route.Spec.Rules = rules
+		gatewayResources.HTTPRoutes[routeKey] = route
+
+		routeCtx.LocationSnippetsByRuleIdx = nil
+		ir.HTTPRoutes[routeKey] = routeCtx
+	}
+
+	for _, routeKey := range sortedRouteKeys(ir.GRPCRoutes) {
+		routeCtx := ir.GRPCRoutes[routeKey]
+		if len(routeCtx.LocationSnippetsByRuleIdx) == 0 {
+			continue
+		}
+		route := gatewayResources.GRPCRoutes[routeKey]
+		rules := slices.Clone(route.Spec.Rules)
+		for _, ruleIdx := range slices.Sorted(maps.Keys(routeCtx.LocationSnippetsByRuleIdx)) {
+			snippets := routeCtx.LocationSnippetsByRuleIdx[ruleIdx]
+			if snippets == nil || ruleIdx < 0 || ruleIdx >= len(rules) {
+				continue
+			}
+			rules[ruleIdx].Filters = append(slices.Clone(rules[ruleIdx].Filters), gatewayv1.GRPCRouteFilter{
+				Type:         gatewayv1.GRPCRouteFilterExtensionRef,
+				ExtensionRef: snippetsFilterExtensionRef(filterFor(snippets)),
+			})
+		}
+		route.Spec.Rules = rules
+		gatewayResources.GRPCRoutes[routeKey] = route
+
+		routeCtx.LocationSnippetsByRuleIdx = nil
+		ir.GRPCRoutes[routeKey] = routeCtx
+	}
+
+	for _, key := range sortedRouteKeys(filters) {
+		filter := filters[key]
+		object, err := i2gw.CastToUnstructured(filter)
+		if err != nil {
+			e.notify(
+				notifications.ErrorNotification,
+				fmt.Sprintf("failed to convert SnippetsFilter %s: %v", key.Name, err),
+				filter,
+			)
+			continue
+		}
+		gatewayResources.GatewayExtensions = append(gatewayResources.GatewayExtensions, *object)
+		e.notify(
+			notifications.InfoNotification,
+			"SnippetsFilter requires snippets to be enabled in NGINX Gateway Fabric (Helm: nginxGateway.snippets.enable=true); "+
+				"snippet contents are not validated",
+			filter,
+		)
+	}
+}
+
+// sortedRouteKeys returns the map keys ordered by namespace then name, for deterministic output.
+func sortedRouteKeys[V any](m map[types.NamespacedName]V) []types.NamespacedName {
+	return slices.SortedFunc(maps.Keys(m), func(a, b types.NamespacedName) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+	})
 }

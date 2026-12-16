@@ -55,6 +55,7 @@ func DeployNginxIngress(
 			// The tests only exercise Ingress resources. Disabling custom resources avoids
 			// installing the VirtualServer/Policy/etc. CRDs.
 			"enableCustomResources": false,
+			"enableSnippets":        true,
 			"telemetryReporting": map[string]interface{}{
 				"enable": false,
 			},

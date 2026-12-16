@@ -28,6 +28,7 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * `nginx.org/hsts-max-age` - HSTS max-age directive
 * `nginx.org/hsts-include-subdomains` - HSTS includeSubDomains directive
 * `nginx.org/client-max-body-size` - Set maximum request body size
+* `nginx.org/location-snippets` - Custom NGINX configuration in the location context
 
 ## Usage
 
@@ -57,6 +58,7 @@ ingress2gateway print --providers=nginx --input-file=nginx-ingress.yaml
 | `ingress.kubernetes.io/ssl-redirect` | HTTPRoute RequestRedirect filter  |
 | `nginx.org/hsts*`                    | HTTPRoute ResponseHeaderModifier  |
 | `nginx.org/client-max-body-size`     | ClientSettingsPolicy (NGINX Gateway Fabric)  |
+| `nginx.org/location-snippets`        | SnippetsFilter via route ExtensionRef (NGINX Gateway Fabric)  |
 
 ## SSL Redirect Behavior
 

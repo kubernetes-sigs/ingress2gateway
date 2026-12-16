@@ -73,7 +73,8 @@ type HTTPRouteContext struct {
 }
 
 type ProviderSpecificHTTPRouteIR struct {
-	BodySizeByRuleIdx map[int]*emitterir.BodySize
+	BodySizeByRuleIdx         map[int]*emitterir.BodySize
+	LocationSnippetsByRuleIdx map[int]*emitterir.Snippets
 }
 
 // GRPCRouteContext contains the Gateway-API GRPCRoute object and GRPCRouteIR,
@@ -83,8 +84,14 @@ type ProviderSpecificHTTPRouteIR struct {
 // extensions, but not the extensions themselves.
 type GRPCRouteContext struct {
 	gatewayv1.GRPCRoute
+	ProviderSpecificIR ProviderSpecificGRPCRouteIR
+
 	// RuleBackendSources[i][j] is the source of the jth backend in the ith element of GRPCRoute.Spec.Rules.
 	RuleBackendSources [][]BackendSource
+}
+
+type ProviderSpecificGRPCRouteIR struct {
+	LocationSnippetsByRuleIdx map[int]*emitterir.Snippets
 }
 
 // ServiceIR contains a dedicated field for each provider to specify their
