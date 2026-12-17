@@ -21,7 +21,8 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * `nginx.org/listen-ports` - Custom HTTP ports
 * `nginx.org/listen-ports-ssl` - Custom HTTPS ports
 * `nginx.org/path-regex` - Regex path matching
-* `nginx.org/rewrites` - URL rewriting
+* `nginx.org/rewrites` - URL rewriting per service (prefix rewrite)
+* `nginx.org/rewrite-target` - URL rewriting of the full request path
 * `nginx.org/redirect-to-https` - SSL/HTTPS redirects
 * `ingress.kubernetes.io/ssl-redirect` - Legacy SSL redirect (for compatibility)
 * `nginx.org/hsts` - HTTP Strict Transport Security headers
@@ -51,6 +52,7 @@ ingress2gateway print --providers=nginx --input-file=nginx-ingress.yaml
 | `nginx.org/proxy-hide-headers`       | HTTPRoute ResponseHeaderModifier  |
 | `nginx.org/proxy-set-headers`        | HTTPRoute RequestHeaderModifier   |
 | `nginx.org/rewrites`                 | HTTPRoute URLRewrite filter       |
+| `nginx.org/rewrite-target`           | HTTPRoute URLRewrite filter (`ReplaceFullPath`) |
 | `nginx.org/listen-ports*`            | Gateway custom listeners          |
 | `nginx.org/path-regex`               | HTTPRoute RegularExpression paths |
 | `nginx.org/redirect-to-https`        | HTTPRoute RequestRedirect filter  |
