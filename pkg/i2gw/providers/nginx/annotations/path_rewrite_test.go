@@ -30,7 +30,7 @@ import (
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/providers/common"
 )
 
-func TestRewriteTarget(t *testing.T) {
+func TestRewritesFeature(t *testing.T) {
 	tests := []struct {
 		name           string
 		ingress        networkingv1.Ingress
@@ -158,7 +158,7 @@ func TestRewriteTarget(t *testing.T) {
 				HTTPRoute: httpRoute,
 			}
 
-			errs := RewriteTargetFeature(notifications.NoopNotify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
+			errs := RewritesFeature(notifications.NoopNotify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
 			if len(errs) > 0 {
 				t.Errorf("Unexpected errors: %v", errs)
 				return

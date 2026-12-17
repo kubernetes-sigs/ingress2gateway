@@ -28,7 +28,7 @@ Each annotation file exports a main feature function:
 - `HSTSFeature` - Processes HSTS header annotations
 - `ListenPortsFeature` - Processes custom port listener annotations
 - `PathRegexFeature` - Processes path regex annotations
-- `RewriteTargetFeature` - Processes URL rewrite annotations
+- `RewritesFeature` - Processes URL rewrite annotations
 - `SSLRedirectFeature` - Processes SSL redirect annotations
 
 ## Testing
