@@ -263,3 +263,93 @@ func TestNginxClientMaxBodySize(t *testing.T) {
 		})
 	})
 }
+
+func TestNginxRewriteTarget(t *testing.T) {
+	t.Parallel()
+	t.Run("full path is replaced", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.IstioName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithPath("/app").
+					WithAnnotation("nginx.org/rewrite-target", "/hostname").
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {
+					// /app is rewritten to /hostname. Only /hostname returns the pod name: any
+					// other path is served by agnhost's root handler.
+					&framework.HTTPRequestVerifier{
+						Path:      "/app",
+						BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+					},
+					// The whole path is replaced, not just the matched prefix. A prefix rewrite
+					// would produce /hostname/extra, which agnhost's root handler serves instead.
+					&framework.HTTPRequestVerifier{
+						Path:      "/app/extra",
+						BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+					},
+				},
+			},
+		})
+	})
+	t.Run("regex path without capture group references", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.IstioName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithPath("/ap[p]").
+					WithAnnotation("nginx.org/path-regex", "case_sensitive").
+					WithAnnotation("nginx.org/rewrite-target", "/hostname").
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {
+					&framework.HTTPRequestVerifier{
+						Path:      "/app",
+						BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+					},
+					// The regex doesn't match, so nothing should be routed.
+					&framework.HTTPRequestVerifier{
+						Path:         "/apx",
+						AllowedCodes: []int{http.StatusNotFound},
+					},
+				},
+			},
+		})
+	})
+	t.Run("rewrites takes precedence over rewrite-target", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.IstioName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithPath("/app").
+					WithAnnotation("nginx.org/rewrites", fmt.Sprintf("serviceName=%s rewrite=/hostname", framework.DummyAppName1)).
+					WithAnnotation("nginx.org/rewrite-target", "/something-else").
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {
+					// If rewrite-target won, /app would become /something-else and agnhost's root
+					// handler would answer instead of the pod name.
+					&framework.HTTPRequestVerifier{
+						Path:      "/app",
+						BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+					},
+				},
+			},
+		})
+	})
+}

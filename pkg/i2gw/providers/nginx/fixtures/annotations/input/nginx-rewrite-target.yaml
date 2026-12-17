@@ -1,0 +1,64 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: test-rewrite-target-simple
+  namespace: default
+  annotations:
+    nginx.org/rewrite-target: /cafe/coffee
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: simple.example.com
+    http:
+      paths:
+      - path: /coffee
+        pathType: Prefix
+        backend:
+          service:
+            name: coffee-svc
+            port:
+              number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: test-rewrite-target-regex
+  namespace: default
+  annotations:
+    nginx.org/path-regex: case_sensitive
+    nginx.org/rewrite-target: /cafe
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: regex.example.com
+    http:
+      paths:
+      - path: /menu/[a-z]+
+        pathType: Prefix
+        backend:
+          service:
+            name: menu-svc
+            port:
+              number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: test-rewrite-target-capture-groups
+  namespace: default
+  annotations:
+    nginx.org/path-regex: case_sensitive
+    nginx.org/rewrite-target: /cafe/$1/$2
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: capture.example.com
+    http:
+      paths:
+      - path: /menu/([^/]+)/([^/]+)
+        pathType: Prefix
+        backend:
+          service:
+            name: menu-svc
+            port:
+              number: 80
