@@ -2,14 +2,22 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   annotations:
-    gateway.networking.k8s.io/generator: ingress2gateway-v0.5.0-rc1-53-g7c171dc
+    gateway.networking.k8s.io/generator: ingress2gateway-d9e3df2-dirty
   name: nginx
   namespace: default
 spec:
   gatewayClassName: nginx
   listeners:
+  - hostname: exact.example.com
+    name: exact-example-com-http
+    port: 80
+    protocol: HTTP
   - hostname: example.com
     name: example-com-http
+    port: 80
+    protocol: HTTP
+  - hostname: regex.example.com
+    name: regex-example-com-http
     port: 80
     protocol: HTTP
 ---
@@ -17,7 +25,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   annotations:
-    gateway.networking.k8s.io/generator: ingress2gateway-v0.5.0-rc1-53-g7c171dc
+    gateway.networking.k8s.io/generator: ingress2gateway-d9e3df2-dirty
   name: test-rewrite-example-com
   namespace: default
 spec:
@@ -39,6 +47,77 @@ spec:
     - path:
         type: PathPrefix
         value: /app
-    name: rule-0
+  - backendRefs:
+    - name: health-service
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replaceFullPath: /status
+          type: ReplaceFullPath
+    matches:
+    - path:
+        type: Exact
+        value: /health
+  - backendRefs:
+    - name: static-service
+      port: 8080
+    matches:
+    - path:
+        type: PathPrefix
+        value: /static
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d9e3df2-dirty
+  name: test-rewrite-path-regex-regex-example-com
+  namespace: default
+spec:
+  hostnames:
+  - regex.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: web-service
+      port: 80
+    matches:
+    - path:
+        type: RegularExpression
+        value: /app/v[0-9]+
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d9e3df2-dirty
+  name: test-rewrite-path-regex-exact-exact-example-com
+  namespace: default
+spec:
+  hostnames:
+  - exact.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: web-service
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replaceFullPath: /api/v1
+          type: ReplaceFullPath
+    matches:
+    - path:
+        type: Exact
+        value: /app
 status:
   parents: []

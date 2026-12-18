@@ -23,167 +23,163 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw"
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
-	providerir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/provider_intermediate"
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/providers/common"
 )
 
+func rewritesTestPath(path string, pathType networkingv1.PathType, service string) networkingv1.HTTPIngressPath {
+	return networkingv1.HTTPIngressPath{
+		Path:     path,
+		PathType: ptr.To(pathType),
+		Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
+			Name: service,
+			Port: networkingv1.ServiceBackendPort{Number: 80},
+		}},
+	}
+}
+
+func rewritesTestIngress(name string, annotations map[string]string, paths ...networkingv1.HTTPIngressPath) networkingv1.Ingress {
+	return networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Annotations: annotations},
+		Spec: networkingv1.IngressSpec{
+			IngressClassName: ptr.To("nginx"),
+			Rules: []networkingv1.IngressRule{{
+				Host: "cafe.example.com",
+				IngressRuleValue: networkingv1.IngressRuleValue{
+					HTTP: &networkingv1.HTTPIngressRuleValue{Paths: paths},
+				},
+			}},
+		},
+	}
+}
+
+func prefixModifier(path string) *gatewayv1.HTTPPathModifier {
+	return &gatewayv1.HTTPPathModifier{Type: gatewayv1.PrefixMatchHTTPPathModifier, ReplacePrefixMatch: ptr.To(path)}
+}
+
+func fullPathModifier(path string) *gatewayv1.HTTPPathModifier {
+	return &gatewayv1.HTTPPathModifier{Type: gatewayv1.FullPathHTTPPathModifier, ReplaceFullPath: ptr.To(path)}
+}
+
 func TestRewritesFeature(t *testing.T) {
+	prefix, exact := networkingv1.PathTypePrefix, networkingv1.PathTypeExact
+	teaRewrite := map[string]string{nginxRewritesAnnotation: "serviceName=tea-svc rewrite=/tea-new"}
+
 	tests := []struct {
-		name           string
-		ingress        networkingv1.Ingress
-		expectedFilter *gatewayv1.HTTPRouteFilter
+		name         string
+		ingresses    []networkingv1.Ingress
+		pathRegex    bool
+		want         map[string]*gatewayv1.HTTPPathModifier // want maps each rule's path to its expected modifier; nil means no URLRewrite filter.
+		wantWarnings int
 	}{
 		{
-			name: "simple format",
-			ingress: networkingv1.Ingress{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "test-ingress",
-					Namespace: "default",
-					Annotations: map[string]string{
-						"nginx.org/rewrites": "serviceName=web-service rewrite=/api/v1",
-					},
-				},
-				Spec: networkingv1.IngressSpec{
-					Rules: []networkingv1.IngressRule{
-						{
-							Host: "example.com",
-							IngressRuleValue: networkingv1.IngressRuleValue{
-								HTTP: &networkingv1.HTTPIngressRuleValue{
-									Paths: []networkingv1.HTTPIngressPath{
-										{
-											Path: "/app",
-											Backend: networkingv1.IngressBackend{
-												Service: &networkingv1.IngressServiceBackend{
-													Name: "web-service",
-													Port: networkingv1.ServiceBackendPort{Number: 80},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			expectedFilter: &gatewayv1.HTTPRouteFilter{
-				Type: gatewayv1.HTTPRouteFilterURLRewrite,
-				URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
-					Path: &gatewayv1.HTTPPathModifier{
-						Type:               gatewayv1.PrefixMatchHTTPPathModifier,
-						ReplacePrefixMatch: ptr.To("/api/v1"),
-					},
-				},
-			},
+			name: "only paths to the rewritten service are rewritten",
+			ingresses: []networkingv1.Ingress{rewritesTestIngress("cafe", teaRewrite,
+				rewritesTestPath("/tea", prefix, "tea-svc"),
+				rewritesTestPath("/coffee", prefix, "coffee-svc"))},
+			want: map[string]*gatewayv1.HTTPPathModifier{"/tea": prefixModifier("/tea-new"), "/coffee": nil},
 		},
 		{
-			name: "NIC format",
-			ingress: networkingv1.Ingress{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "test-ingress-nic",
-					Namespace: "default",
-					Annotations: map[string]string{
-						"nginx.org/rewrites": "serviceName=coffee rewrite=/coffee",
-					},
-				},
-				Spec: networkingv1.IngressSpec{
-					Rules: []networkingv1.IngressRule{
-						{
-							Host: "coffee.example.com",
-							IngressRuleValue: networkingv1.IngressRuleValue{
-								HTTP: &networkingv1.HTTPIngressRuleValue{
-									Paths: []networkingv1.HTTPIngressPath{
-										{
-											Path: "/app",
-											Backend: networkingv1.IngressBackend{
-												Service: &networkingv1.IngressServiceBackend{
-													Name: "coffee",
-													Port: networkingv1.ServiceBackendPort{Number: 80},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					},
-				},
+			name: "each path to the rewritten service gets exactly one filter",
+			ingresses: []networkingv1.Ingress{rewritesTestIngress("cafe", teaRewrite,
+				rewritesTestPath("/tea", prefix, "tea-svc"),
+				rewritesTestPath("/green-tea", prefix, "tea-svc"))},
+			want: map[string]*gatewayv1.HTTPPathModifier{"/tea": prefixModifier("/tea-new"), "/green-tea": prefixModifier("/tea-new")},
+		},
+		{
+			name: "exact path replaces the full path",
+			ingresses: []networkingv1.Ingress{rewritesTestIngress("cafe", teaRewrite,
+				rewritesTestPath("/tea", exact, "tea-svc"))},
+			want: map[string]*gatewayv1.HTTPPathModifier{"/tea": fullPathModifier("/tea-new")},
+		},
+		{
+			name: "each service gets its own rewrite",
+			ingresses: []networkingv1.Ingress{rewritesTestIngress("cafe",
+				map[string]string{nginxRewritesAnnotation: "serviceName=tea-svc rewrite=/tea-new;serviceName=coffee-svc rewrite=/coffee-new"},
+				rewritesTestPath("/tea", prefix, "tea-svc"),
+				rewritesTestPath("/coffee", prefix, "coffee-svc"))},
+			want: map[string]*gatewayv1.HTTPPathModifier{"/tea": prefixModifier("/tea-new"), "/coffee": prefixModifier("/coffee-new")},
+		},
+		{
+			name: "rewrites do not leak into other Ingresses on the same host",
+			ingresses: []networkingv1.Ingress{
+				rewritesTestIngress("cafe", teaRewrite, rewritesTestPath("/tea", prefix, "tea-svc")),
+				rewritesTestIngress("juice", nil, rewritesTestPath("/juice", prefix, "tea-svc")),
 			},
-			expectedFilter: &gatewayv1.HTTPRouteFilter{
-				Type: gatewayv1.HTTPRouteFilterURLRewrite,
-				URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
-					Path: &gatewayv1.HTTPPathModifier{
-						Type:               gatewayv1.PrefixMatchHTTPPathModifier,
-						ReplacePrefixMatch: ptr.To("/coffee"),
-					},
+			want: map[string]*gatewayv1.HTTPPathModifier{"/tea": prefixModifier("/tea-new"), "/juice": nil},
+		},
+		{
+			name: "regex path is skipped with a warning",
+			ingresses: []networkingv1.Ingress{rewritesTestIngress("cafe",
+				map[string]string{
+					nginxRewritesAnnotation:  "serviceName=tea-svc rewrite=/tea-new",
+					nginxPathRegexAnnotation: "case_sensitive",
 				},
+				rewritesTestPath("/tea", prefix, "tea-svc"))},
+			pathRegex:    true,
+			want:         map[string]*gatewayv1.HTTPPathModifier{"/tea": nil},
+			wantWarnings: 1,
+		},
+		{
+			name: "backends sharing a path with different rewrites are skipped with a warning",
+			ingresses: []networkingv1.Ingress{
+				rewritesTestIngress("cafe", teaRewrite, rewritesTestPath("/tea", prefix, "tea-svc")),
+				rewritesTestIngress("other", nil, rewritesTestPath("/tea", prefix, "other-svc")),
 			},
+			want:         map[string]*gatewayv1.HTTPPathModifier{"/tea": nil},
+			wantWarnings: 1,
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ir := providerir.ProviderIR{
-				HTTPRoutes: make(map[types.NamespacedName]providerir.HTTPRouteContext),
-			}
-
-			routeName := common.RouteName(tt.ingress.Name, tt.ingress.Spec.Rules[0].Host)
-			routeKey := types.NamespacedName{Namespace: tt.ingress.Namespace, Name: routeName}
-
-			httpRoute := gatewayv1.HTTPRoute{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      routeName,
-					Namespace: tt.ingress.Namespace,
-				},
-				Spec: gatewayv1.HTTPRouteSpec{
-					Rules: []gatewayv1.HTTPRouteRule{
-						{
-							Matches: []gatewayv1.HTTPRouteMatch{
-								{
-									Path: &gatewayv1.HTTPPathMatch{
-										Type:  ptr.To(gatewayv1.PathMatchPathPrefix),
-										Value: ptr.To("/app"),
-									},
-								},
-							},
-						},
-					},
-				},
-			}
-
-			ir.HTTPRoutes[routeKey] = providerir.HTTPRouteContext{
-				HTTPRoute: httpRoute,
-			}
-
-			errs := RewritesFeature(notifications.NoopNotify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ir, errs := common.ToIR(tc.ingresses, nil, map[types.NamespacedName]map[string]int32{}, i2gw.ProviderImplementationSpecificOptions{})
 			if len(errs) > 0 {
-				t.Errorf("Unexpected errors: %v", errs)
-				return
+				t.Fatalf("ToIR returned errors: %v", errs)
+			}
+			if tc.pathRegex {
+				PathRegexFeature(notifications.NoopNotify, tc.ingresses, nil, &ir)
 			}
 
-			updatedRoute := ir.HTTPRoutes[routeKey]
-			if len(updatedRoute.HTTPRoute.Spec.Rules) == 0 || len(updatedRoute.HTTPRoute.Spec.Rules[0].Filters) == 0 {
-				t.Errorf("Expected filter to be added to HTTPRoute")
-				return
+			warnings := 0
+			notify := func(mt notifications.MessageType, _ string, _ ...client.Object) {
+				if mt == notifications.WarningNotification {
+					warnings++
+				}
+			}
+			if errs := RewritesFeature(notify, tc.ingresses, nil, &ir); len(errs) > 0 {
+				t.Fatalf("unexpected errors: %v", errs)
 			}
 
-			filter := updatedRoute.HTTPRoute.Spec.Rules[0].Filters[0]
-			if filter.Type != tt.expectedFilter.Type {
-				t.Errorf("Expected filter type %v, got %v", tt.expectedFilter.Type, filter.Type)
+			got := map[string]*gatewayv1.HTTPPathModifier{}
+			for _, route := range ir.HTTPRoutes {
+				for _, rule := range route.HTTPRoute.Spec.Rules {
+					var rewrites []gatewayv1.HTTPRouteFilter
+					for _, f := range rule.Filters {
+						if f.Type == gatewayv1.HTTPRouteFilterURLRewrite {
+							rewrites = append(rewrites, f)
+						}
+					}
+					if len(rewrites) > 1 {
+						t.Errorf("path %q has %d URLRewrite filters, want at most 1", rulePathValue(rule), len(rewrites))
+					}
+					got[rulePathValue(rule)] = nil
+					if len(rewrites) == 1 {
+						got[rulePathValue(rule)] = rewrites[0].URLRewrite.Path
+					}
+				}
 			}
 
-			if filter.URLRewrite == nil || filter.URLRewrite.Path == nil {
-				t.Errorf("Expected URLRewrite filter with Path modifier")
-				return
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("rewrites mismatch (-want +got):\n%s", diff)
 			}
-
-			if *filter.URLRewrite.Path.ReplacePrefixMatch != *tt.expectedFilter.URLRewrite.Path.ReplacePrefixMatch {
-				t.Errorf("Expected rewrite path %v, got %v",
-					*tt.expectedFilter.URLRewrite.Path.ReplacePrefixMatch,
-					*filter.URLRewrite.Path.ReplacePrefixMatch)
+			if warnings != tc.wantWarnings {
+				t.Errorf("got %d warnings, want %d", warnings, tc.wantWarnings)
 			}
 		})
 	}
