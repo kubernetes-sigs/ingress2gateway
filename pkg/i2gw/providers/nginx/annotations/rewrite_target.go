@@ -38,7 +38,7 @@ var captureGroupRefRegex = regexp.MustCompile(`\$\d`)
 const invalidRewriteTargetChars = ";{}[]|<>,^`~"
 
 // RewriteTargetFeature converts the nginx.org/rewrite-target annotation into provider-neutral path rewrite intent on the ProviderIR.
-func RewriteTargetFeature(notify notifications.NotifyFunc, _ []networkingv1.Ingress, _ map[types.NamespacedName]map[string]int32, pIR *providerir.ProviderIR) field.ErrorList {
+func RewriteTargetFeature(notify notifications.NotifyFunc, ingresses []networkingv1.Ingress, _ map[types.NamespacedName]map[string]int32, pIR *providerir.ProviderIR) field.ErrorList {
 	// Ingresses already reported, so each warning/error is emitted once per Ingress.
 	reported := map[types.NamespacedName]struct{}{}
 	reportOnce := func(ing *networkingv1.Ingress, t notifications.MessageType, msg string) {
@@ -48,6 +48,16 @@ func RewriteTargetFeature(notify notifications.NotifyFunc, _ []networkingv1.Ingr
 		}
 		reported[key] = struct{}{}
 		notify(t, msg, ing)
+	}
+
+	// NIC applies rewrite-target to gRPC locations too, but GRPCRoute has no URL rewrite filter.
+	for i := range ingresses {
+		ing := &ingresses[i]
+		if strings.TrimSpace(ing.Annotations[nginxRewriteTargetAnnotation]) != "" && hasGRPCBackends(ing) {
+			notify(notifications.WarningNotification, fmt.Sprintf(
+				"%s is not applied to services listed in %s: GRPCRoute does not support URL rewrites",
+				nginxRewriteTargetAnnotation, nginxGRPCServicesAnnotation), ing)
+		}
 	}
 
 	for key, route := range pIR.HTTPRoutes {
@@ -126,6 +136,31 @@ func isRegexPathAnnotation(ing *networkingv1.Ingress) bool {
 	switch ing.Annotations[nginxPathRegexAnnotation] {
 	case "true", "case_sensitive", "case_insensitive":
 		return true
+	}
+	return false
+}
+
+// hasGRPCBackends reports whether any path of the Ingress targets a service listed in nginx.org/grpc-services.
+func hasGRPCBackends(ing *networkingv1.Ingress) bool {
+	grpcServices := map[string]struct{}{}
+	for _, svc := range splitAndTrimCommaList(ing.Annotations[nginxGRPCServicesAnnotation]) {
+		grpcServices[svc] = struct{}{}
+	}
+	if len(grpcServices) == 0 {
+		return false
+	}
+	for _, rule := range ing.Spec.Rules {
+		if rule.HTTP == nil {
+			continue
+		}
+		for _, path := range rule.HTTP.Paths {
+			if path.Backend.Service == nil {
+				continue
+			}
+			if _, ok := grpcServices[path.Backend.Service.Name]; ok {
+				return true
+			}
+		}
 	}
 	return false
 }
