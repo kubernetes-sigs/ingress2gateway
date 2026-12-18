@@ -1,0 +1,97 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
+  name: nginx
+  namespace: default
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - name: http
+    port: 80
+    protocol: HTTP
+  - hostname: cafe.example.com
+    name: cafe-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
+  name: c4-nohost-all-hosts
+  namespace: default
+spec:
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: tea-svc
+      port: 80
+    filters:
+    - extensionRef:
+        group: gateway.nginx.org
+        kind: SnippetsFilter
+        name: c4-nohost-server-snippets
+      type: ExtensionRef
+    matches:
+    - path:
+        type: PathPrefix
+        value: /tea
+    name: rule-0
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
+  name: c4-cafe-cafe-example-com
+  namespace: default
+spec:
+  hostnames:
+  - cafe.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: coffee-svc
+      port: 80
+    filters:
+    - extensionRef:
+        group: gateway.nginx.org
+        kind: SnippetsFilter
+        name: c4-cafe-server-snippets
+      type: ExtensionRef
+    matches:
+    - path:
+        type: PathPrefix
+        value: /coffee
+    name: rule-0
+status:
+  parents: []
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
+  name: c4-cafe-server-snippets
+  namespace: default
+spec:
+  snippets:
+  - context: http.server
+    value: location /status { return 200 "cafe\n"; }
+status: {}
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
+  name: c4-nohost-server-snippets
+  namespace: default
+spec:
+  snippets:
+  - context: http.server
+    value: location /status { return 200 "nohost\n"; }
+status: {}

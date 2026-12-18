@@ -59,6 +59,7 @@ ingress2gateway print --providers=nginx --input-file=nginx-ingress.yaml
 | `nginx.org/hsts*`                    | HTTPRoute ResponseHeaderModifier  |
 | `nginx.org/client-max-body-size`     | ClientSettingsPolicy (NGINX Gateway Fabric)  |
 | `nginx.org/location-snippets`        | SnippetsFilter via route ExtensionRef (NGINX Gateway Fabric)  |
+| `nginx.org/server-snippets`          | SnippetsFilter via route ExtensionRef (NGINX Gateway Fabric)  |
 
 ## SSL Redirect Behavior
 

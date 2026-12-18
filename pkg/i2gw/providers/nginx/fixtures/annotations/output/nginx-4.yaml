@@ -1,0 +1,87 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
+  name: nginx
+  namespace: default
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: cafe.example.com
+    name: cafe-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
+  name: c1e-snip-cafe-example-com
+  namespace: default
+spec:
+  hostnames:
+  - cafe.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: tea-svc
+      port: 80
+    filters:
+    - extensionRef:
+        group: gateway.nginx.org
+        kind: SnippetsFilter
+        name: c1e-snip-server-snippets
+      type: ExtensionRef
+    matches:
+    - path:
+        type: PathPrefix
+        value: /tea
+    name: rule-0
+  - backendRefs:
+    - name: coffee-svc
+      port: 80
+    filters:
+    - extensionRef:
+        group: gateway.nginx.org
+        kind: SnippetsFilter
+        name: c1e-snip-server-snippets
+      type: ExtensionRef
+    matches:
+    - path:
+        type: PathPrefix
+        value: /coffee
+    name: rule-1
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
+  name: c1e-default-default-backend
+  namespace: default
+spec:
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: tea-svc
+      port: 80
+    name: rule-0
+status:
+  parents: []
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
+  name: c1e-snip-server-snippets
+  namespace: default
+spec:
+  snippets:
+  - context: http.server
+    value: location / { return 302 /coffee; }
+status: {}

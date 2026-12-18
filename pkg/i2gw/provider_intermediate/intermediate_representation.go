@@ -75,6 +75,7 @@ type HTTPRouteContext struct {
 type ProviderSpecificHTTPRouteIR struct {
 	BodySizeByRuleIdx         map[int]*emitterir.BodySize
 	LocationSnippetsByRuleIdx map[int]*emitterir.Snippets
+	ServerSnippetsByRuleIdx   map[int]*emitterir.Snippets
 }
 
 // GRPCRouteContext contains the Gateway-API GRPCRoute object and GRPCRouteIR,
@@ -92,6 +93,7 @@ type GRPCRouteContext struct {
 
 type ProviderSpecificGRPCRouteIR struct {
 	LocationSnippetsByRuleIdx map[int]*emitterir.Snippets
+	ServerSnippetsByRuleIdx   map[int]*emitterir.Snippets
 }
 
 // ServiceIR contains a dedicated field for each provider to specify their

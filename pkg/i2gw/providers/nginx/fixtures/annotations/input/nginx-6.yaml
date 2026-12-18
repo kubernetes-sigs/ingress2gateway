@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: c3-redirect
+  namespace: default
+  annotations:
+    nginx.org/server-snippets: |
+      return 301 https://cafe.example.com$request_uri;
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: old.example.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: c3-cafe
+  namespace: default
+  annotations:
+    a: b
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: cafe.example.com
+    http:
+      paths:
+      - {path: /tea, pathType: Prefix, backend: {service: {name: tea-svc, port: {number: 80}}}}
+      - {path: /coffee, pathType: Prefix, backend: {service: {name: coffee-svc, port: {number: 80}}}}

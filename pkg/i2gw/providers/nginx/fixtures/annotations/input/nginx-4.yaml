@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: c1e-snip
+  namespace: default
+  annotations:
+    nginx.org/server-snippets: |
+      location / { return 302 /coffee; }
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: cafe.example.com
+    http:
+      paths:
+      - {path: /tea, pathType: Prefix, backend: {service: {name: tea-svc, port: {number: 80}}}}
+      - {path: /coffee, pathType: Prefix, backend: {service: {name: coffee-svc, port: {number: 80}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: c1e-default, namespace: default}
+spec:
+  ingressClassName: nginx
+  defaultBackend: {service: {name: tea-svc, port: {number: 80}}}

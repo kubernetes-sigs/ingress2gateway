@@ -54,6 +54,7 @@ const (
 
 	// Snippets Annotations
 	nginxLocationSnippetsAnnotation = nginxOrgPrefix + "location-snippets"
+	nginxServerSnippetsAnnotation   = nginxOrgPrefix + "server-snippets"
 )
 
 // NginxIngressClass class name

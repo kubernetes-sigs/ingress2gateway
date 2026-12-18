@@ -125,6 +125,9 @@ type HTTPRouteContext struct {
 
 	// LocationSnippetsByRuleIdx maps HTTPRoute rule indices to location snippet intent.
 	LocationSnippetsByRuleIdx map[int]*Snippets
+
+	// ServerSnippetsByRuleIdx maps HTTPRoute rule indices to server snippet intent.
+	ServerSnippetsByRuleIdx map[int]*Snippets
 }
 
 func (h *HTTPRouteContext) UnparsedExtensions() []*ExtensionFeatureMetadata {
@@ -145,6 +148,11 @@ func (h *HTTPRouteContext) UnparsedExtensions() []*ExtensionFeatureMetadata {
 		}
 	}
 	for _, x := range h.LocationSnippetsByRuleIdx {
+		if x != nil {
+			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
+		}
+	}
+	for _, x := range h.ServerSnippetsByRuleIdx {
 		if x != nil {
 			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
 		}
@@ -208,11 +216,19 @@ type GRPCRouteContext struct {
 
 	// LocationSnippetsByRuleIdx maps GRPCRoute rule indices to location snippet intent.
 	LocationSnippetsByRuleIdx map[int]*Snippets
+
+	// ServerSnippetsByRuleIdx maps GRPCRoute rule indices to server snippet intent.
+	ServerSnippetsByRuleIdx map[int]*Snippets
 }
 
 func (g *GRPCRouteContext) UnparsedExtensions() []*ExtensionFeatureMetadata {
 	var unparsedExtensions []*ExtensionFeatureMetadata
 	for _, x := range g.LocationSnippetsByRuleIdx {
+		if x != nil {
+			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
+		}
+	}
+	for _, x := range g.ServerSnippetsByRuleIdx {
 		if x != nil {
 			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
 		}

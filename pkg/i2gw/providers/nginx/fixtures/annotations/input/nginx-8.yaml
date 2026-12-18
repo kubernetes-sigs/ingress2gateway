@@ -1,0 +1,33 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: c5-a
+  namespace: default
+  annotations:
+    nginx.org/redirect-to-https: "true"
+    nginx.org/server-snippets: |
+      add_header X-From-A a always;
+spec:
+  ingressClassName: nginx
+  tls: [{hosts: [cafe.example.com], secretName: cafe-example-com-tls}]
+  rules:
+  - host: cafe.example.com
+    http:
+      paths:
+      - {path: /tea, pathType: Prefix, backend: {service: {name: tea-svc, port: {number: 80}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: c5-b
+  namespace: default
+  annotations:
+    nginx.org/server-snippets: |
+      add_header X-From-B b always;
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: cafe.example.com
+    http:
+      paths:
+      - {path: /coffee, pathType: Prefix, backend: {service: {name: coffee-svc, port: {number: 80}}}}

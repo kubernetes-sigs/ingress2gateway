@@ -29,6 +29,34 @@ import (
 	providerir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/provider_intermediate"
 )
 
+// snippetKind describes one kind of snippet annotation and where its results are stored on each route type.
+type snippetKind struct {
+	annotation string
+	httpTarget func(*providerir.ProviderSpecificHTTPRouteIR) *map[int]*emitterir.Snippets
+	grpcTarget func(*providerir.ProviderSpecificGRPCRouteIR) *map[int]*emitterir.Snippets
+}
+
+var (
+	locationSnippets = snippetKind{
+		annotation: nginxLocationSnippetsAnnotation,
+		httpTarget: func(ir *providerir.ProviderSpecificHTTPRouteIR) *map[int]*emitterir.Snippets {
+			return &ir.LocationSnippetsByRuleIdx
+		},
+		grpcTarget: func(ir *providerir.ProviderSpecificGRPCRouteIR) *map[int]*emitterir.Snippets {
+			return &ir.LocationSnippetsByRuleIdx
+		},
+	}
+	serverSnippets = snippetKind{
+		annotation: nginxServerSnippetsAnnotation,
+		httpTarget: func(ir *providerir.ProviderSpecificHTTPRouteIR) *map[int]*emitterir.Snippets {
+			return &ir.ServerSnippetsByRuleIdx
+		},
+		grpcTarget: func(ir *providerir.ProviderSpecificGRPCRouteIR) *map[int]*emitterir.Snippets {
+			return &ir.ServerSnippetsByRuleIdx
+		},
+	}
+)
+
 // LocationSnippetsFeature processes nginx.org/location-snippets annotations and converts to IR
 func LocationSnippetsFeature(
 	notify notifications.NotifyFunc,
@@ -36,6 +64,21 @@ func LocationSnippetsFeature(
 	_ map[types.NamespacedName]map[string]int32,
 	pIR *providerir.ProviderIR,
 ) field.ErrorList {
+	return snippetsFeature(notify, pIR, locationSnippets)
+}
+
+// ServerSnippetsFeature processes nginx.org/server-snippets annotations and converts to IR
+func ServerSnippetsFeature(
+	notify notifications.NotifyFunc,
+	_ []networkingv1.Ingress,
+	_ map[types.NamespacedName]map[string]int32,
+	pIR *providerir.ProviderIR,
+) field.ErrorList {
+	return snippetsFeature(notify, pIR, serverSnippets)
+}
+
+// snippetsFeature populates the per-rule snippets of every HTTPRoute and GRPCRoute in the IR for the given kind.
+func snippetsFeature(notify notifications.NotifyFunc, pIR *providerir.ProviderIR, kind snippetKind) field.ErrorList {
 	// Snippets are parsed once per Ingress so that notifications are not repeated for every rule.
 	cache := map[types.NamespacedName]*emitterir.Snippets{}
 	snippetsFor := func(ing *networkingv1.Ingress) *emitterir.Snippets {
@@ -43,18 +86,19 @@ func LocationSnippetsFeature(
 		if s, ok := cache[nsname]; ok {
 			return s
 		}
-		s := processLocationSnippets(notify, ing)
+		s := processSnippets(notify, ing, kind.annotation)
 		cache[nsname] = s
 		return s
 	}
 
 	for key, route := range pIR.HTTPRoutes {
+		target := kind.httpTarget(&route.ProviderSpecificIR)
 		for ruleIdx := range route.HTTPRoute.Spec.Rules {
 			if ruleIdx >= len(route.RuleBackendSources) {
 				continue
 			}
 
-			ingress := ingressForRule(notify, route.RuleBackendSources[ruleIdx], nginxLocationSnippetsAnnotation)
+			ingress := ingressForRule(notify, route.RuleBackendSources[ruleIdx], kind.annotation)
 			if ingress == nil {
 				continue
 			}
@@ -64,31 +108,35 @@ func LocationSnippetsFeature(
 				continue
 			}
 
-			if route.ProviderSpecificIR.LocationSnippetsByRuleIdx == nil {
-				route.ProviderSpecificIR.LocationSnippetsByRuleIdx = make(map[int]*emitterir.Snippets)
+			if *target == nil {
+				*target = make(map[int]*emitterir.Snippets)
 			}
-			route.ProviderSpecificIR.LocationSnippetsByRuleIdx[ruleIdx] = snippets
+			(*target)[ruleIdx] = snippets
 		}
 		pIR.HTTPRoutes[key] = route
 	}
 
 	for key, route := range pIR.GRPCRoutes {
+		target := kind.grpcTarget(&route.ProviderSpecificIR)
 		for ruleIdx := range route.GRPCRoute.Spec.Rules {
 			if ruleIdx >= len(route.RuleBackendSources) {
 				continue
 			}
-			ingress := ingressForRule(notify, route.RuleBackendSources[ruleIdx], nginxLocationSnippetsAnnotation)
+
+			ingress := ingressForRule(notify, route.RuleBackendSources[ruleIdx], kind.annotation)
 			if ingress == nil {
 				continue
 			}
+
 			snippets := snippetsFor(ingress)
 			if snippets == nil {
 				continue
 			}
-			if route.ProviderSpecificIR.LocationSnippetsByRuleIdx == nil {
-				route.ProviderSpecificIR.LocationSnippetsByRuleIdx = make(map[int]*emitterir.Snippets)
+
+			if *target == nil {
+				*target = make(map[int]*emitterir.Snippets)
 			}
-			route.ProviderSpecificIR.LocationSnippetsByRuleIdx[ruleIdx] = snippets
+			(*target)[ruleIdx] = snippets
 		}
 		pIR.GRPCRoutes[key] = route
 	}
@@ -96,18 +144,23 @@ func LocationSnippetsFeature(
 	return nil
 }
 
-// processLocationSnippets parses the location snippets on an Ingress and returns the provider-neutral representation,
-// or nil if the annotation is not present or empty. Snippet contents are not validated.
-func processLocationSnippets(notify notifications.NotifyFunc, ingress *networkingv1.Ingress) *emitterir.Snippets {
-	value := strings.TrimSpace(ingress.Annotations[nginxLocationSnippetsAnnotation])
+// processSnippets parses the snippets held in the given annotation on an Ingress and returns the provider-neutral
+// representation, or nil if the annotation is not present or empty. Snippet contents are not validated.
+func processSnippets(
+	notify notifications.NotifyFunc,
+	ingress *networkingv1.Ingress,
+	annotation string,
+) *emitterir.Snippets {
+	value := strings.TrimSpace(ingress.Annotations[annotation])
 	if value == "" {
 		return nil
 	}
 
 	notify(
 		notifications.WarningNotification,
-		fmt.Sprintf("%s annotation is not validated by NGINX Gateway Fabric and may produce invalid configuration",
-			nginxLocationSnippetsAnnotation,
+		fmt.Sprintf(
+			"%s annotation is not validated by NGINX Gateway Fabric and may produce invalid configuration",
+			annotation,
 		),
 		ingress,
 	)
@@ -117,7 +170,7 @@ func processLocationSnippets(notify notifications.NotifyFunc, ingress *networkin
 		ingress.Name,
 		"metadata",
 		"annotations",
-		fmt.Sprintf("%q", nginxLocationSnippetsAnnotation),
+		fmt.Sprintf("%q", annotation),
 	)
 
 	return &emitterir.Snippets{
@@ -126,7 +179,7 @@ func processLocationSnippets(notify notifications.NotifyFunc, ingress *networkin
 		Metadata: emitterir.NewExtensionFeatureMetadata(
 			fmt.Sprintf("%s/%s", ingress.Namespace, ingress.Name),
 			[]*field.Path{annotationPath},
-			"location snippets are not supported by this emitter",
+			"snippet not converted, Gateway API has no equivalent",
 		),
 	}
 }

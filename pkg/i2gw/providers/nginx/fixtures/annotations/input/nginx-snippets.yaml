@@ -4,6 +4,10 @@ metadata:
   name: cafe-ingress-with-snippets
   namespace: default
   annotations:
+    nginx.org/server-snippets: |
+      location / {
+          return 302 /coffee;
+      }
     nginx.org/location-snippets: |
       add_header my-test-header test-value;
 spec:

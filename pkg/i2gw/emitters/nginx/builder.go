@@ -77,8 +77,8 @@ func EmitClientSettings(name, namespace string, routeName string, maxSize string
 }
 
 // EmitSnippetsFilter creates an NGINX Gateway Fabric SnippetsFilter that inserts the given
-// snippet into the location context of every route rule that references it.
-func EmitSnippetsFilter(name, namespace, snippet string) *ngfv1alpha1.SnippetsFilter {
+// snippet into the given NGINX context of every route rule that references it.
+func EmitSnippetsFilter(name, namespace string, context ngfv1alpha1.NginxContext, snippet string) *ngfv1alpha1.SnippetsFilter {
 	return &ngfv1alpha1.SnippetsFilter{
 		TypeMeta: metav1.TypeMeta{
 			APIVersion: ngfv1alpha1.SchemeGroupVersion.String(),
@@ -91,7 +91,7 @@ func EmitSnippetsFilter(name, namespace, snippet string) *ngfv1alpha1.SnippetsFi
 		Spec: ngfv1alpha1.SnippetsFilterSpec{
 			Snippets: []ngfv1alpha1.Snippet{
 				{
-					Context: ngfv1alpha1.NginxContextHTTPServerLocation,
+					Context: context,
 					Value:   snippet,
 				},
 			},

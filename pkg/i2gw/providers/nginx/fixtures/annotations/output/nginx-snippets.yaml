@@ -2,7 +2,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   annotations:
-    gateway.networking.k8s.io/generator: ingress2gateway-b3b824c-dirty
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
   name: nginx
   namespace: default
 spec:
@@ -17,7 +17,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   annotations:
-    gateway.networking.k8s.io/generator: ingress2gateway-b3b824c-dirty
+    gateway.networking.k8s.io/generator: ingress2gateway-d595903-dirty
   name: cafe-ingress-with-snippets-cafe-example-com
   namespace: default
 spec:
@@ -35,6 +35,11 @@ spec:
         kind: SnippetsFilter
         name: cafe-ingress-with-snippets-location-snippets
       type: ExtensionRef
+    - extensionRef:
+        group: gateway.nginx.org
+        kind: SnippetsFilter
+        name: cafe-ingress-with-snippets-server-snippets
+      type: ExtensionRef
     matches:
     - path:
         type: PathPrefix
@@ -48,6 +53,11 @@ spec:
         group: gateway.nginx.org
         kind: SnippetsFilter
         name: cafe-ingress-with-snippets-location-snippets
+      type: ExtensionRef
+    - extensionRef:
+        group: gateway.nginx.org
+        kind: SnippetsFilter
+        name: cafe-ingress-with-snippets-server-snippets
       type: ExtensionRef
     matches:
     - path:
@@ -66,4 +76,18 @@ spec:
   snippets:
   - context: http.server.location
     value: add_header my-test-header test-value;
+status: {}
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
+  name: cafe-ingress-with-snippets-server-snippets
+  namespace: default
+spec:
+  snippets:
+  - context: http.server
+    value: |-
+      location / {
+          return 302 /coffee;
+      }
 status: {}

@@ -17,6 +17,7 @@ limitations under the License.
 package annotations
 
 import (
+	"fmt"
 	"testing"
 
 	networkingv1 "k8s.io/api/networking/v1"
@@ -218,6 +219,155 @@ func TestLocationSnippetsFeature(t *testing.T) {
 			for idx, want := range tc.wantGRPC {
 				if gotGRPC[idx] != want {
 					t.Errorf("GRPC rule %d: got snippet %q, want %q", idx, gotGRPC[idx], want)
+				}
+			}
+
+			if warnCount != tc.wantWarnCount {
+				t.Errorf("got %d warning notifications, want %d", warnCount, tc.wantWarnCount)
+			}
+		})
+	}
+}
+
+func TestServerSnippetsFeature(t *testing.T) {
+	t.Parallel()
+
+	const snippet = "location / {\n    return 302 /coffee;\n}"
+
+	withHost := func(ing networkingv1.Ingress, host string) networkingv1.Ingress {
+		ing.Spec.Rules[0].Host = host
+		return ing
+	}
+	multiHost := func() networkingv1.Ingress {
+		ing := snippetsTestIngress("cafe", map[string]string{nginxServerSnippetsAnnotation: "\n" + snippet + "\n"}, "tea", "coffee")
+		api := withHost(snippetsTestIngress("api", nil, "milk", "juice"), "api.example.com")
+		ing.Spec.Rules = append(ing.Spec.Rules, api.Spec.Rules...)
+		return ing
+	}
+
+	tests := []struct {
+		name          string
+		ingresses     []networkingv1.Ingress
+		wantHTTP      map[string]string
+		wantGRPC      map[string]string
+		wantWarnCount int
+	}{
+		{
+			name:      "snippets applied to every rule of every host of the annotated ingress",
+			ingresses: []networkingv1.Ingress{multiHost()},
+			wantHTTP: map[string]string{
+				"cafe.example.com /tea":    snippet,
+				"cafe.example.com /coffee": snippet,
+				"api.example.com /milk":    snippet,
+				"api.example.com /juice":   snippet,
+			},
+			wantWarnCount: 1,
+		},
+		{
+			name: "missing or blank annotation is ignored",
+			ingresses: []networkingv1.Ingress{
+				snippetsTestIngress("cafe", nil, "tea"),
+				withHost(snippetsTestIngress("blank", map[string]string{nginxServerSnippetsAnnotation: " \n "}, "coffee"), "blank.example.com"),
+			},
+			wantHTTP: map[string]string{"cafe.example.com /tea": "", "blank.example.com /coffee": ""},
+		},
+		{
+			name: "only rules sourced from the annotated ingress get snippets",
+			ingresses: []networkingv1.Ingress{
+				snippetsTestIngress("with", map[string]string{nginxServerSnippetsAnnotation: snippet}, "tea"),
+				snippetsTestIngress("without", nil, "coffee"),
+			},
+			wantHTTP:      map[string]string{"cafe.example.com /tea": snippet, "cafe.example.com /coffee": ""},
+			wantWarnCount: 1,
+		},
+		{
+			name: "grpc rules get snippets",
+			ingresses: []networkingv1.Ingress{
+				snippetsTestIngress("mixed", map[string]string{
+					nginxServerSnippetsAnnotation: snippet,
+					nginxGRPCServicesAnnotation:   "grpc-svc",
+				}, "grpc-svc", "tea"),
+			},
+			wantHTTP:      map[string]string{"cafe.example.com /tea": snippet},
+			wantGRPC:      map[string]string{"cafe.example.com 0": snippet},
+			wantWarnCount: 1,
+		},
+		{
+			name: "same paths in two ingresses with different snippets share one rule and keep the first",
+			ingresses: []networkingv1.Ingress{
+				snippetsTestIngress("first", map[string]string{nginxServerSnippetsAnnotation: "return 200;"}, "tea"),
+				snippetsTestIngress("second", map[string]string{nginxServerSnippetsAnnotation: "return 404;"}, "tea"),
+			},
+			// The conflict is reported alongside the unvalidated-snippet warning.
+			wantHTTP:      map[string]string{"cafe.example.com /tea": "return 200;"},
+			wantWarnCount: 2,
+		},
+		{
+			name: "same paths in two ingresses where only the second sets snippets",
+			ingresses: []networkingv1.Ingress{
+				snippetsTestIngress("first", nil, "tea"),
+				snippetsTestIngress("second", map[string]string{nginxServerSnippetsAnnotation: snippet}, "tea"),
+			},
+			wantHTTP:      map[string]string{"cafe.example.com /tea": snippet},
+			wantWarnCount: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			warnCount := 0
+			notify := func(mType notifications.MessageType, _ string, _ ...client.Object) {
+				if mType == notifications.WarningNotification {
+					warnCount++
+				}
+			}
+
+			ir, errs := common.ToIR(tc.ingresses, nil, nil, i2gw.ProviderImplementationSpecificOptions{})
+			if len(errs) > 0 {
+				t.Fatalf("unexpected ToIR errors: %v", errs)
+			}
+			if errs := GRPCServicesFeature(notify, tc.ingresses, nil, &ir); len(errs) > 0 {
+				t.Fatalf("unexpected GRPCServicesFeature errors: %v", errs)
+			}
+			if errs := ServerSnippetsFeature(notify, tc.ingresses, nil, &ir); len(errs) > 0 {
+				t.Fatalf("unexpected ServerSnippetsFeature errors: %v", errs)
+			}
+
+			gotHTTP := map[string]string{}
+			for _, route := range ir.HTTPRoutes {
+				host := string(route.HTTPRoute.Spec.Hostnames[0])
+				for ruleIdx, rule := range route.HTTPRoute.Spec.Rules {
+					key := host + " " + *rule.Matches[0].Path.Value
+					gotHTTP[key] = ""
+					if s := route.ProviderSpecificIR.ServerSnippetsByRuleIdx[ruleIdx]; s != nil {
+						gotHTTP[key] = s.Value
+					}
+				}
+			}
+			if len(gotHTTP) != len(tc.wantHTTP) {
+				t.Fatalf("got HTTP rules %v, want %v", gotHTTP, tc.wantHTTP)
+			}
+			for key, want := range tc.wantHTTP {
+				if got, ok := gotHTTP[key]; !ok || got != want {
+					t.Errorf("HTTP rule %q: got snippet %q, want %q", key, got, want)
+				}
+			}
+
+			gotGRPC := map[string]string{}
+			for _, route := range ir.GRPCRoutes {
+				host := string(route.GRPCRoute.Spec.Hostnames[0])
+				for ruleIdx, s := range route.ProviderSpecificIR.ServerSnippetsByRuleIdx {
+					gotGRPC[fmt.Sprintf("%s %d", host, ruleIdx)] = s.Value
+				}
+			}
+			if len(gotGRPC) != len(tc.wantGRPC) {
+				t.Fatalf("got GRPC snippets %v, want %v", gotGRPC, tc.wantGRPC)
+			}
+			for key, want := range tc.wantGRPC {
+				if gotGRPC[key] != want {
+					t.Errorf("GRPC rule %q: got snippet %q, want %q", key, gotGRPC[key], want)
 				}
 			}
 

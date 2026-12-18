@@ -17,6 +17,7 @@ limitations under the License.
 package nginx
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw"
@@ -434,5 +435,134 @@ func TestEmitSnippetsFilter(t *testing.T) {
 	}
 	if ir.HTTPRoutes[httpKey].LocationSnippetsByRuleIdx != nil || ir.GRPCRoutes[grpcKey].LocationSnippetsByRuleIdx != nil {
 		t.Errorf("expected LocationSnippetsByRuleIdx to be cleared after emitting")
+	}
+}
+
+func TestEmitServerSnippetsFilter(t *testing.T) {
+	t.Parallel()
+
+	httpKey := types.NamespacedName{Namespace: "default", Name: "cafe-cafe-example-com"}
+	grpcKey := types.NamespacedName{Namespace: "default", Name: "grpc-cafe-example-com"}
+
+	cafeServer := snippets("default", "cafe", "location / { return 302 /coffee; }")
+	otherServer := snippets("default", "other", "return 404;")
+	cafeLocation := snippets("default", "cafe", "add_header X-Test value;")
+
+	ir := emitterir.EmitterIR{
+		HTTPRoutes: map[types.NamespacedName]emitterir.HTTPRouteContext{
+			httpKey: {
+				HTTPRoute: gatewayv1.HTTPRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: httpKey.Name, Namespace: httpKey.Namespace},
+					Spec: gatewayv1.HTTPRouteSpec{Rules: []gatewayv1.HTTPRouteRule{
+						{Filters: []gatewayv1.HTTPRouteFilter{{Type: gatewayv1.HTTPRouteFilterRequestHeaderModifier}}},
+						{},
+						{},
+						{},
+					}},
+				},
+				// rules 0 and 1 come from "cafe", rule 2 from "other", rule 3 from an Ingress without server snippets
+				ServerSnippetsByRuleIdx: map[int]*emitterir.Snippets{0: cafeServer, 1: cafeServer, 2: otherServer},
+				// rule 1 also has location snippets, so it references both filters
+				LocationSnippetsByRuleIdx: map[int]*emitterir.Snippets{1: cafeLocation},
+			},
+		},
+		GRPCRoutes: map[types.NamespacedName]emitterir.GRPCRouteContext{
+			grpcKey: {
+				GRPCRoute: gatewayv1.GRPCRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: grpcKey.Name, Namespace: grpcKey.Namespace},
+					Spec:       gatewayv1.GRPCRouteSpec{Rules: []gatewayv1.GRPCRouteRule{{}, {}}},
+				},
+				// only rule 1 has server snippets; it shares the "cafe" Ingress with the HTTPRoute
+				ServerSnippetsByRuleIdx: map[int]*emitterir.Snippets{1: cafeServer},
+			},
+		},
+	}
+
+	var gotNotifications []notifications.Notification
+	emitter := &Emitter{
+		builderMap: NewBuilderMap(),
+		notify: func(level notifications.MessageType, message string, objects ...client.Object) {
+			gotNotifications = append(gotNotifications, notifications.Notification{Type: level, Message: message, CallingObjects: objects})
+		},
+	}
+
+	gatewayResources, errs := emitter.Emit(ir)
+	if len(errs) > 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+
+	// One filter per source Ingress and snippet context, shared across HTTPRoute and GRPCRoute rules.
+	type wantSnippet struct{ context, value string }
+	wantFilters := map[string]wantSnippet{
+		"cafe-server-snippets":   {"http.server", "location / { return 302 /coffee; }"},
+		"other-server-snippets":  {"http.server", "return 404;"},
+		"cafe-location-snippets": {"http.server.location", "add_header X-Test value;"},
+	}
+	if len(gatewayResources.GatewayExtensions) != len(wantFilters) {
+		t.Fatalf("expected %d SnippetsFilters, got %d", len(wantFilters), len(gatewayResources.GatewayExtensions))
+	}
+	for _, obj := range gatewayResources.GatewayExtensions {
+		if obj.GetKind() != "SnippetsFilter" || obj.GetAPIVersion() != "gateway.nginx.org/v1alpha1" {
+			t.Errorf("unexpected object %s %s", obj.GetAPIVersion(), obj.GetKind())
+		}
+		want, ok := wantFilters[obj.GetName()]
+		if !ok {
+			t.Errorf("unexpected SnippetsFilter %q", obj.GetName())
+			continue
+		}
+		snippetList, _, _ := unstructured.NestedSlice(obj.Object, "spec", "snippets")
+		if len(snippetList) != 1 {
+			t.Fatalf("filter %s: expected 1 snippet, got %d", obj.GetName(), len(snippetList))
+		}
+		snippet := snippetList[0].(map[string]interface{})
+		if snippet["context"] != want.context || snippet["value"] != want.value {
+			t.Errorf("filter %s: got snippet %v, want context %s value %q", obj.GetName(), snippet, want.context, want.value)
+		}
+	}
+
+	refNames := func(filters []gatewayv1.HTTPRouteFilter) []string {
+		var names []string
+		for _, f := range filters {
+			if f.Type == gatewayv1.HTTPRouteFilterExtensionRef && f.ExtensionRef != nil {
+				names = append(names, string(f.ExtensionRef.Name))
+			}
+		}
+		return names
+	}
+
+	httpRules := gatewayResources.HTTPRoutes[httpKey].Spec.Rules
+	wantHTTPRefs := [][]string{
+		{"cafe-server-snippets"},
+		{"cafe-location-snippets", "cafe-server-snippets"},
+		{"other-server-snippets"},
+		nil,
+	}
+	for i, want := range wantHTTPRefs {
+		if got := refNames(httpRules[i].Filters); !slices.Equal(got, want) {
+			t.Errorf("HTTPRoute rule %d: got ExtensionRefs %v, want %v", i, got, want)
+		}
+	}
+	if len(httpRules[0].Filters) != 2 || httpRules[0].Filters[0].Type != gatewayv1.HTTPRouteFilterRequestHeaderModifier {
+		t.Errorf("HTTPRoute rule 0: existing filters not preserved: %+v", httpRules[0].Filters)
+	}
+
+	grpcRules := gatewayResources.GRPCRoutes[grpcKey].Spec.Rules
+	if len(grpcRules[0].Filters) != 0 {
+		t.Errorf("GRPCRoute rule 0: expected no filters, got %+v", grpcRules[0].Filters)
+	}
+	wantRef := gatewayv1.LocalObjectReference{Group: "gateway.nginx.org", Kind: "SnippetsFilter", Name: "cafe-server-snippets"}
+	if len(grpcRules[1].Filters) != 1 ||
+		grpcRules[1].Filters[0].Type != gatewayv1.GRPCRouteFilterExtensionRef ||
+		*grpcRules[1].Filters[0].ExtensionRef != wantRef {
+		t.Errorf("GRPCRoute rule 1: got filters %+v, want ExtensionRef to cafe-server-snippets", grpcRules[1].Filters)
+	}
+
+	for _, n := range gotNotifications {
+		if n.Type == notifications.WarningNotification {
+			t.Errorf("unexpected warning for snippets handled by the nginx emitter: %s", n.Message)
+		}
+	}
+	if ir.HTTPRoutes[httpKey].ServerSnippetsByRuleIdx != nil || ir.GRPCRoutes[grpcKey].ServerSnippetsByRuleIdx != nil {
+		t.Errorf("expected ServerSnippetsByRuleIdx to be cleared after emitting")
 	}
 }

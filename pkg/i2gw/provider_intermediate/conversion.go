@@ -48,6 +48,7 @@ func ToEmitterIR(pIR ProviderIR) emitterir.EmitterIR {
 		ctx := emitterir.HTTPRouteContext{HTTPRoute: v.HTTPRoute}
 		copyBodySizeToEmitterIR(v.ProviderSpecificIR, &ctx)
 		ctx.LocationSnippetsByRuleIdx = v.ProviderSpecificIR.LocationSnippetsByRuleIdx
+		ctx.ServerSnippetsByRuleIdx = v.ProviderSpecificIR.ServerSnippetsByRuleIdx
 		eIR.HTTPRoutes[k] = ctx
 	}
 	for k, v := range pIR.GatewayClasses {
@@ -65,6 +66,7 @@ func ToEmitterIR(pIR ProviderIR) emitterir.EmitterIR {
 	for k, v := range pIR.GRPCRoutes {
 		ctx := emitterir.GRPCRouteContext{GRPCRoute: v.GRPCRoute}
 		ctx.LocationSnippetsByRuleIdx = v.ProviderSpecificIR.LocationSnippetsByRuleIdx
+		ctx.ServerSnippetsByRuleIdx = v.ProviderSpecificIR.ServerSnippetsByRuleIdx
 		eIR.GRPCRoutes[k] = ctx
 	}
 	for k, v := range pIR.BackendTLSPolicies {

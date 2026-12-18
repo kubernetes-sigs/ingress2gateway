@@ -148,33 +148,75 @@ func (e *Emitter) emitClientSettingsPolicies(ir emitterir.EmitterIR, gatewayReso
 	}
 }
 
-// emitSnippetsFilter emits one SnippetsFilter per source Ingress with location snippets, and attaches
+// snippetsKind describes one kind of snippet (location or server) so a single code path can emit its SnippetsFilters.
+type snippetsKind struct {
+	name        string
+	context     ngfv1alpha1.NginxContext
+	httpRouteBy func(*emitterir.HTTPRouteContext) *map[int]*emitterir.Snippets
+	grpcRouteBy func(*emitterir.GRPCRouteContext) *map[int]*emitterir.Snippets
+}
+
+var (
+	locationSnippets = snippetsKind{
+		name:    "location",
+		context: ngfv1alpha1.NginxContextHTTPServerLocation,
+		httpRouteBy: func(c *emitterir.HTTPRouteContext) *map[int]*emitterir.Snippets {
+			return &c.LocationSnippetsByRuleIdx
+		},
+		grpcRouteBy: func(c *emitterir.GRPCRouteContext) *map[int]*emitterir.Snippets {
+			return &c.LocationSnippetsByRuleIdx
+		},
+	}
+	serverSnippets = snippetsKind{
+		name:    "server",
+		context: ngfv1alpha1.NginxContextHTTPServer,
+		httpRouteBy: func(c *emitterir.HTTPRouteContext) *map[int]*emitterir.Snippets {
+			return &c.ServerSnippetsByRuleIdx
+		},
+		grpcRouteBy: func(c *emitterir.GRPCRouteContext) *map[int]*emitterir.Snippets {
+			return &c.ServerSnippetsByRuleIdx
+		},
+	}
+)
+
+// emitLocationSnippetsFilter emits one SnippetsFilter per source Ingress with location snippets, and attaches
 // it via an ExtensionRef filter to every HTTPRoute and GRPCRoute rule generated from that Ingress.
-func (e *Emitter) emitSnippetsFilter(ir emitterir.EmitterIR, gatewayResources *i2gw.GatewayResources) {
+func (e *Emitter) emitLocationSnippetsFilter(ir emitterir.EmitterIR, gatewayResources *i2gw.GatewayResources) {
+	e.emitSnippetsFilters(locationSnippets, ir, gatewayResources)
+}
+
+// emitServerSnippetsFilter emits one SnippetsFilter per source Ingress with server snippets, and attaches
+// it via an ExtensionRef filter to every HTTPRoute and GRPCRoute rule generated from that Ingress.
+func (e *Emitter) emitServerSnippetsFilter(ir emitterir.EmitterIR, gatewayResources *i2gw.GatewayResources) {
+	e.emitSnippetsFilters(serverSnippets, ir, gatewayResources)
+}
+
+func (e *Emitter) emitSnippetsFilters(kind snippetsKind, ir emitterir.EmitterIR, gatewayResources *i2gw.GatewayResources) {
 	filters := map[types.NamespacedName]*ngfv1alpha1.SnippetsFilter{}
 
 	// filterFor returns the name of the SnippetsFilter for the snippet's source Ingress, creating it on first use.
 	filterFor := func(snippets *emitterir.Snippets) string {
 		key := types.NamespacedName{
 			Namespace: snippets.Source.Namespace,
-			Name:      fmt.Sprintf("%s-location-snippets", snippets.Source.Name),
+			Name:      fmt.Sprintf("%s-%s-snippets", snippets.Source.Name, kind.name),
 		}
 		if _, exists := filters[key]; !exists {
-			filters[key] = EmitSnippetsFilter(key.Name, key.Namespace, snippets.Value)
+			filters[key] = EmitSnippetsFilter(key.Name, key.Namespace, kind.context, snippets.Value)
 		}
 		return key.Name
 	}
 
 	for _, routeKey := range sortedRouteKeys(ir.HTTPRoutes) {
 		routeCtx := ir.HTTPRoutes[routeKey]
-		if len(routeCtx.LocationSnippetsByRuleIdx) == 0 {
+		snippetsByRule := kind.httpRouteBy(&routeCtx)
+		if len(*snippetsByRule) == 0 {
 			continue
 		}
 
 		route := gatewayResources.HTTPRoutes[routeKey]
 		rules := slices.Clone(route.Spec.Rules)
-		for _, ruleIdx := range slices.Sorted(maps.Keys(routeCtx.LocationSnippetsByRuleIdx)) {
-			snippets := routeCtx.LocationSnippetsByRuleIdx[ruleIdx]
+		for _, ruleIdx := range slices.Sorted(maps.Keys(*snippetsByRule)) {
+			snippets := (*snippetsByRule)[ruleIdx]
 			if snippets == nil || ruleIdx < 0 || ruleIdx >= len(rules) {
 				continue
 			}
@@ -187,19 +229,20 @@ func (e *Emitter) emitSnippetsFilter(ir emitterir.EmitterIR, gatewayResources *i
 		route.Spec.Rules = rules
 		gatewayResources.HTTPRoutes[routeKey] = route
 
-		routeCtx.LocationSnippetsByRuleIdx = nil
+		*snippetsByRule = nil
 		ir.HTTPRoutes[routeKey] = routeCtx
 	}
 
 	for _, routeKey := range sortedRouteKeys(ir.GRPCRoutes) {
 		routeCtx := ir.GRPCRoutes[routeKey]
-		if len(routeCtx.LocationSnippetsByRuleIdx) == 0 {
+		snippetsByRule := kind.grpcRouteBy(&routeCtx)
+		if len(*snippetsByRule) == 0 {
 			continue
 		}
 		route := gatewayResources.GRPCRoutes[routeKey]
 		rules := slices.Clone(route.Spec.Rules)
-		for _, ruleIdx := range slices.Sorted(maps.Keys(routeCtx.LocationSnippetsByRuleIdx)) {
-			snippets := routeCtx.LocationSnippetsByRuleIdx[ruleIdx]
+		for _, ruleIdx := range slices.Sorted(maps.Keys(*snippetsByRule)) {
+			snippets := (*snippetsByRule)[ruleIdx]
 			if snippets == nil || ruleIdx < 0 || ruleIdx >= len(rules) {
 				continue
 			}
@@ -211,7 +254,7 @@ func (e *Emitter) emitSnippetsFilter(ir emitterir.EmitterIR, gatewayResources *i
 		route.Spec.Rules = rules
 		gatewayResources.GRPCRoutes[routeKey] = route
 
-		routeCtx.LocationSnippetsByRuleIdx = nil
+		*snippetsByRule = nil
 		ir.GRPCRoutes[routeKey] = routeCtx
 	}
 

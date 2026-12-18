@@ -69,7 +69,13 @@ func TestNginxEmitterClientSettingsPolicy(t *testing.T) {
 	})
 }
 
-const nginxLocationSnippet = "add_header X-Location-Snippet applied always;"
+const (
+	nginxLocationSnippet = "add_header X-Location-Snippet applied always;"
+	nginxServerSnippet = `location = /server-snippet {
+    	return 200 "server-snippet-applied";
+	}`
+) 
+
 
 func TestNginxEmitterLocationSnippets(t *testing.T) {
 	t.Parallel()
@@ -97,6 +103,68 @@ func TestNginxEmitterLocationSnippets(t *testing.T) {
 						Path:          "/hostname",
 						BodyRegex:     regexp.MustCompile("^" + framework.DummyAppName1),
 						HeaderMatches: []framework.HeaderMatch{snippetHeader},
+					},
+				},
+			},
+		})
+	})
+}
+
+func TestNginxEmitterServerSnippets(t *testing.T) {
+	t.Parallel()
+	serverSnippetLocation := &framework.HTTPRequestVerifier{
+		Path:      "/server-snippet",
+		BodyRegex: regexp.MustCompile("^server-snippet-applied$"),
+	}
+	// Traffic that does not match the snippet's location must still be routed to the backend.
+	backendRequest := &framework.HTTPRequestVerifier{
+		Path:      "/hostname",
+		BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+	}
+
+	t.Run("server-snippets produces SnippetsFilter", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.NginxGatewayFabricName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Emitter:               nginxEmitterName,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithAnnotation("nginx.org/server-snippets", nginxServerSnippet).
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {serverSnippetLocation, backendRequest},
+			},
+		})
+	})
+
+	t.Run("server and location snippets are applied together", func(t *testing.T) {
+		runTestCase(t, &framework.TestCase{
+			GatewayImplementation: implementation.NginxGatewayFabricName,
+			Providers:             []string{nginx.Name},
+			ProviderFlags:         nginxProviderFlags,
+			Emitter:               nginxEmitterName,
+			Ingresses: []*networkingv1.Ingress{
+				framework.BasicIngress().
+					WithName("foo").
+					WithIngressClass(framework.NginxIngressClass).
+					WithAnnotation("nginx.org/server-snippets", nginxServerSnippet).
+					WithAnnotation("nginx.org/location-snippets", nginxLocationSnippet).
+					Build(),
+			},
+			Verifiers: map[string][]framework.Verifier{
+				"foo": {
+					serverSnippetLocation,
+					&framework.HTTPRequestVerifier{
+						Path:      "/hostname",
+						BodyRegex: regexp.MustCompile("^" + framework.DummyAppName1),
+						HeaderMatches: []framework.HeaderMatch{{
+							Name:     "X-Location-Snippet",
+							Patterns: []*framework.MaybeNegativePattern{{Pattern: regexp.MustCompile(`^applied$`)}},
+						}},
 					},
 				},
 			},
