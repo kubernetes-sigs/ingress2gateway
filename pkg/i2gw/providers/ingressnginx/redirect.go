@@ -197,14 +197,13 @@ func redirectFeature(notify notifications.NotifyFunc, ingresses []networkingv1.I
 			// Clear backend refs as redirects don't route to backends.
 			httpRouteContext.HTTPRoute.Spec.Rules[ruleIndex].BackendRefs = nil
 
-			// ingress-nginx permanent redirects use `return <code> <url>;` without
-			// $args, so the incoming request query string is dropped. Gateway API
-			// RequestRedirect filters have no query field and implementations such
-			// as Envoy Gateway may preserve the original query string instead.
-			if annotationUsed == PermanentRedirectAnnotation {
-				notify(notifications.WarningNotification, fmt.Sprintf("ingress %s/%s: converting %s to a Gateway API RequestRedirect filter; Gateway API implementations may preserve the incoming request query string, whereas ingress-nginx drops it",
-					ingress.Namespace, ingress.Name, PermanentRedirectAnnotation), ingress)
-			}
+			// ingress-nginx permanent and temporal redirects both use
+			// `return <code> <url>;` without $args, so the incoming request query
+			// string is dropped. Gateway API RequestRedirect filters have no query
+			// field and implementations such as Envoy Gateway may preserve the
+			// original query string instead.
+			notify(notifications.WarningNotification, fmt.Sprintf("ingress %s/%s: converting %s to a Gateway API RequestRedirect filter; Gateway API implementations may preserve the incoming request query string, whereas ingress-nginx drops it",
+				ingress.Namespace, ingress.Name, annotationUsed), ingress)
 		}
 
 		// Save the updated context back to the IR.

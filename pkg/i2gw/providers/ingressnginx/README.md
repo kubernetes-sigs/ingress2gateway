@@ -27,7 +27,7 @@ To specify the name of the Ingress class to select, use `--ingress-nginx-ingress
 
 - `nginx.ingress.kubernetes.io/permanent-redirect`: Converts to an `HTTPRequestRedirect` filter (default status code 301). A warning is emitted that Gateway API implementations may preserve the incoming request query string, whereas ingress-nginx drops it.
 - `nginx.ingress.kubernetes.io/permanent-redirect-code`: Overrides the status code for permanent redirects (supported: 301, 302, 303, 307, 308).
-- `nginx.ingress.kubernetes.io/temporal-redirect`: Converts to an `HTTPRequestRedirect` filter (default status code 302). Takes priority over permanent redirect.
+- `nginx.ingress.kubernetes.io/temporal-redirect`: Converts to an `HTTPRequestRedirect` filter (default status code 302). Takes priority over permanent redirect. A warning is emitted that Gateway API implementations may preserve the incoming request query string, whereas ingress-nginx drops it.
 - `nginx.ingress.kubernetes.io/temporal-redirect-code`: Overrides the status code for temporal redirects (supported: 301, 302, 303, 307).
 - `nginx.ingress.kubernetes.io/ssl-redirect`: When set to `false`, disables the automatic HTTP-to-HTTPS redirect (308) that is otherwise added for TLS-configured Ingresses.
 - `nginx.ingress.kubernetes.io/proxy-redirect-from`: **Recognized but not converted.** A warning is emitted.
