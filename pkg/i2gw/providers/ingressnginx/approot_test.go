@@ -17,6 +17,7 @@ limitations under the License.
 package ingressnginx
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
@@ -25,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -34,6 +36,7 @@ func Test_appRootFeature(t *testing.T) {
 		ingress           networkingv1.Ingress
 		initialHTTPRoute  *gatewayv1.HTTPRoute
 		expectedHTTPRoute *gatewayv1.HTTPRoute
+		wantQueryWarning  bool
 	}{
 		{
 			name: "app-root annotation adds redirect rule",
@@ -140,6 +143,7 @@ func Test_appRootFeature(t *testing.T) {
 					},
 				},
 			},
+			wantQueryWarning: true,
 		},
 		{
 			name: "no app-root annotation leaves route unchanged",
@@ -327,6 +331,7 @@ func Test_appRootFeature(t *testing.T) {
 					},
 				},
 			},
+			wantQueryWarning: true,
 		},
 		{
 			name: "empty app-root annotation is ignored",
@@ -588,6 +593,7 @@ func Test_appRootFeature(t *testing.T) {
 					},
 				},
 			},
+			wantQueryWarning: true,
 		},
 	}
 
@@ -616,7 +622,14 @@ func Test_appRootFeature(t *testing.T) {
 				}
 			}
 
-			errs := appRootFeature(notifications.NoopNotify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
+			var warnings []string
+			notify := func(mt notifications.MessageType, msg string, _ ...client.Object) {
+				if mt == notifications.WarningNotification {
+					warnings = append(warnings, msg)
+				}
+			}
+
+			errs := appRootFeature(notify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
 			if len(errs) > 0 {
 				t.Errorf("Unexpected errors: %v", errs)
 			}
@@ -705,6 +718,27 @@ func Test_appRootFeature(t *testing.T) {
 						t.Errorf("Rule %d: expected %d backend refs, got %d", i, len(expectedRule.BackendRefs), len(actualRule.BackendRefs))
 					}
 				}
+			}
+
+			const queryWarningSnippet = "may preserve the incoming request query string"
+			ingressID := tt.ingress.Namespace + "/" + tt.ingress.Name
+			foundQueryWarning := false
+			for _, msg := range warnings {
+				if strings.Contains(msg, queryWarningSnippet) {
+					foundQueryWarning = true
+					if !strings.Contains(msg, AppRootAnnotation) {
+						t.Errorf("Expected query string warning to mention %q, got %q", AppRootAnnotation, msg)
+					}
+					if !strings.Contains(msg, ingressID) {
+						t.Errorf("Expected query string warning to include ingress %q, got %q", ingressID, msg)
+					}
+				}
+			}
+			if tt.wantQueryWarning && !foundQueryWarning {
+				t.Errorf("Expected query string warning containing %q, got warnings: %v", queryWarningSnippet, warnings)
+			}
+			if !tt.wantQueryWarning && foundQueryWarning {
+				t.Errorf("Did not expect query string warning, got warnings: %v", warnings)
 			}
 		})
 	}
