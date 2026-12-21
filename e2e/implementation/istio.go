@@ -31,7 +31,7 @@ const (
 	// IstioName is the name used to identify the Istio implementation.
 	IstioName      = "istio"
 	istioVersion   = "1.29.0"
-	istioChartRepo = "https://istio-release.storage.googleapis.com/charts"
+	istioChartRepo = "https://blob.istio.io/istio-release/charts"
 )
 
 // DeployIstio deploys Istio as a Gateway API implementation via Helm and returns a cleanup
