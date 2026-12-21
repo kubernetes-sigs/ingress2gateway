@@ -17,6 +17,7 @@ limitations under the License.
 package ingressnginx
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
@@ -28,16 +29,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func Test_redirectFeature(t *testing.T) {
 	tests := []struct {
-		name              string
-		ingress           networkingv1.Ingress
-		initialHTTPRoute  *gatewayv1.HTTPRoute
-		expectedHTTPRoute *gatewayv1.HTTPRoute
-		expectError       bool
+		name                       string
+		ingress                    networkingv1.Ingress
+		initialHTTPRoute           *gatewayv1.HTTPRoute
+		expectedHTTPRoute          *gatewayv1.HTTPRoute
+		expectError                bool
+		wantQueryWarningAnnotation string
 	}{
 		{
 			name: "permanent-redirect annotation",
@@ -115,7 +118,8 @@ func Test_redirectFeature(t *testing.T) {
 					},
 				},
 			},
-			expectError: false,
+			expectError:                false,
+			wantQueryWarningAnnotation: PermanentRedirectAnnotation,
 		},
 		{
 			name: "temporal-redirect annotation",
@@ -193,7 +197,8 @@ func Test_redirectFeature(t *testing.T) {
 					},
 				},
 			},
-			expectError: false,
+			expectError:                false,
+			wantQueryWarningAnnotation: TemporalRedirectAnnotation,
 		},
 		{
 			name: "both annotations present should choose temporal",
@@ -272,7 +277,8 @@ func Test_redirectFeature(t *testing.T) {
 					},
 				},
 			},
-			expectError: false,
+			expectError:                false,
+			wantQueryWarningAnnotation: TemporalRedirectAnnotation,
 		},
 		{
 			name: "no redirect annotations",
@@ -370,7 +376,13 @@ func Test_redirectFeature(t *testing.T) {
 			}
 
 			// Call the feature parser.
-			errs := redirectFeature(notifications.NoopNotify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
+			var warnings []string
+			notify := func(mt notifications.MessageType, msg string, _ ...client.Object) {
+				if mt == notifications.WarningNotification {
+					warnings = append(warnings, msg)
+				}
+			}
+			errs := redirectFeature(notify, []networkingv1.Ingress{tt.ingress}, nil, &ir)
 
 			// Check error expectations.
 			if tt.expectError && len(errs) == 0 {
@@ -468,6 +480,27 @@ func Test_redirectFeature(t *testing.T) {
 						t.Errorf("Expected BackendRefs to be cleared for redirect rule, got %d refs", len(actualRoute.Spec.Rules[0].BackendRefs))
 					}
 				}
+			}
+
+			const queryWarningSnippet = "may preserve the incoming request query string"
+			ingressID := tt.ingress.Namespace + "/" + tt.ingress.Name
+			foundQueryWarning := false
+			for _, msg := range warnings {
+				if strings.Contains(msg, queryWarningSnippet) {
+					foundQueryWarning = true
+					if tt.wantQueryWarningAnnotation != "" && !strings.Contains(msg, tt.wantQueryWarningAnnotation) {
+						t.Errorf("Expected query string warning to mention %q, got %q", tt.wantQueryWarningAnnotation, msg)
+					}
+					if !strings.Contains(msg, ingressID) {
+						t.Errorf("Expected query string warning to include ingress %q, got %q", ingressID, msg)
+					}
+				}
+			}
+			if tt.wantQueryWarningAnnotation != "" && !foundQueryWarning {
+				t.Errorf("Expected query string warning containing %q, got warnings: %v", queryWarningSnippet, warnings)
+			}
+			if tt.wantQueryWarningAnnotation == "" && foundQueryWarning {
+				t.Errorf("Did not expect query string warning, got warnings: %v", warnings)
 			}
 		})
 	}

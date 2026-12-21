@@ -36,6 +36,7 @@ import (
 func appRootFeature(notify notifications.NotifyFunc, ingresses []networkingv1.Ingress, _ map[types.NamespacedName]map[string]int32, ir *providerir.ProviderIR) field.ErrorList {
 	for key, httpRouteContext := range ir.HTTPRoutes {
 		var appRootPath string
+		var appRootIngress *networkingv1.Ingress
 		exactRootRuleIndex := -1
 
 		for ruleIndex := range httpRouteContext.HTTPRoute.Spec.Rules {
@@ -60,6 +61,7 @@ func appRootFeature(notify notifications.NotifyFunc, ingresses []networkingv1.In
 			}
 
 			appRootPath = appRoot
+			appRootIngress = ingress
 
 			// Check whether this rule has a "/" match we can attach to.
 			for _, match := range httpRouteContext.HTTPRoute.Spec.Rules[ruleIndex].Matches {
@@ -115,6 +117,14 @@ func appRootFeature(notify notifications.NotifyFunc, ingresses []networkingv1.In
 			httpRouteContext.HTTPRoute.Spec.Rules = append(httpRouteContext.HTTPRoute.Spec.Rules, redirectRule)
 			httpRouteContext.RuleBackendSources = append(httpRouteContext.RuleBackendSources, nil)
 		}
+
+		// ingress-nginx app-root redirects use `return 302 $scheme://$http_host<path>;`
+		// without $args, so the incoming request query string is dropped. Gateway API
+		// RequestRedirect filters have no query field and implementations such as
+		// Envoy Gateway may preserve the original query string instead.
+		notify(notifications.WarningNotification, fmt.Sprintf(
+			"ingress %s/%s: converting %s to a Gateway API RequestRedirect filter; Gateway API implementations may preserve the incoming request query string, whereas ingress-nginx drops it",
+			appRootIngress.Namespace, appRootIngress.Name, AppRootAnnotation), appRootIngress)
 
 		ir.HTTPRoutes[key] = httpRouteContext
 	}
