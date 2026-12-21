@@ -65,6 +65,12 @@ func (c *resourcesToIRConverter) convert(storage *storage) (providerir.ProviderI
 		return providerir.ProviderIR{}, errorList
 	}
 
+	// Policy-based features need storage, which FeatureParser doesn't receive,
+	// so run them here. This must stay before the parsers below: GRPCServicesFeature
+	// removes HTTP rules and SSLRedirectFeature prepends one, both of which shift
+	// the indices into RuleBackendSources that CORSPolicyFeature relies on.
+	errorList = append(errorList, annotations.CORSPolicyFeature(storage.Policies)(c.notify, ingressList, storage.ServicePorts, &ir)...)
+
 	for _, parseFeatureFunc := range c.featureParsers {
 		errs := parseFeatureFunc(c.notify, ingressList, storage.ServicePorts, &ir)
 		errorList = append(errorList, errs...)

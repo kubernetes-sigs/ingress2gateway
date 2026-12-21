@@ -28,36 +28,57 @@ import (
 )
 
 const (
-	nginxIngressChartVersion = "2.8.1" // NGINX Ingress Controller 5.7.1
-	nginxIngressChart        = "oci://ghcr.io/nginx/charts/nginx-ingress"
-	nginxIngressReleaseName  = "nginx-ingress"
+	nginxIngressChartVersion   = "2.8.1" // NGINX Ingress Controller 5.7.1
+	nginxIngressChart          = "oci://ghcr.io/nginx/charts/nginx-ingress"
+	nginxIngressReleaseName    = "nginx-ingress"
+	nginxCRDIngressReleaseName = "nginx-ingress-crd"
 )
 
+type nginxIngressConfig struct {
+	releaseName     string
+	ingressClass    string
+	customResources bool
+}
+
 // DeployNginxIngress deploys NGINX Ingress Controller via Helm and returns a cleanup function.
-func DeployNginxIngress(
+func DeployNginxIngress(ctx context.Context, l framework.Logger, client *kubernetes.Clientset, kubeconfigPath string, namespace string, skipCleanup bool) (func(), error) {
+	return deployNginxIngress(ctx, l, client, kubeconfigPath, namespace, skipCleanup, nginxIngressConfig{
+		releaseName:  nginxIngressReleaseName,
+		ingressClass: framework.NginxIngressClass,
+	})
+}
+
+// DeployNginxIngressWithCRDs deploys a second NGINX Ingress Controller with custom resources
+// (Policy, VirtualServer, ...) enabled and their CRDs installed.
+func DeployNginxIngressWithCRDs(ctx context.Context, l framework.Logger, client *kubernetes.Clientset, kubeconfigPath, namespace string, skipCleanup bool) (func(), error) {
+	return deployNginxIngress(ctx, l, client, kubeconfigPath, namespace, skipCleanup, nginxIngressConfig{
+		releaseName:     nginxCRDIngressReleaseName,
+		ingressClass:    framework.NginxCRDIngressClass,
+		customResources: true,
+	})
+}
+
+// deployNginxIngress deploys NGINX Ingress Controller via Helm and returns a cleanup function.
+func deployNginxIngress(
 	ctx context.Context,
 	l framework.Logger,
 	client *kubernetes.Clientset,
 	kubeconfigPath string,
 	namespace string,
 	skipCleanup bool,
+	cfg nginxIngressConfig,
 ) (func(), error) {
-	l.Logf("Deploying NGINX Ingress Controller (chart %s)", nginxIngressChartVersion)
+	l.Logf("Deploying NGINX Ingress Controller %s (chart %s)", cfg.releaseName, nginxIngressChartVersion)
 
 	settings := cli.New()
 	settings.KubeConfig = kubeconfigPath
 
 	values := map[string]interface{}{
 		"controller": map[string]interface{}{
-			"ingressClass": map[string]interface{}{
-				"name": framework.NginxIngressClass,
-			},
-			// The tests only exercise Ingress resources. Disabling custom resources avoids
-			// installing the VirtualServer/Policy/etc. CRDs.
-			"enableCustomResources": false,
-			"telemetryReporting": map[string]interface{}{
-				"enable": false,
-			},
+			"ingressClass": map[string]interface{}{"name": cfg.ingressClass},
+			// Without custom resources the Policy/VirtualServer/etc. CRDs aren't installed.
+			"enableCustomResources": cfg.customResources,
+			"telemetryReporting":    map[string]interface{}{"enable": false},
 			"service": map[string]interface{}{
 				// Traffic is sent through a port forward, so a LoadBalancer isn't needed.
 				"type": "ClusterIP",
@@ -65,24 +86,16 @@ func DeployNginxIngress(
 		},
 	}
 
-	if err := framework.InstallChart(
-		ctx,
-		l,
-		settings,
-		"",
-		nginxIngressReleaseName,
-		nginxIngressChart,
-		nginxIngressChartVersion,
-		namespace,
-		true,
-		true, // skip CRDs: custom resources are disabled
+	if err := framework.InstallChart(ctx, l, settings, "", cfg.releaseName, nginxIngressChart,
+		nginxIngressChartVersion, namespace, true,
+		!cfg.customResources, // skipCRDs
 		values,
 	); err != nil {
 		return nil, fmt.Errorf("installing chart: %w", err)
 	}
 
 	l.Logf("Waiting for NGINX Ingress Controller to be ready")
-	if err := framework.WaitForServiceReady(ctx, client, namespace, nginxIngressReleaseName+"-controller"); err != nil {
+	if err := framework.WaitForServiceReady(ctx, client, namespace, cfg.releaseName+"-controller"); err != nil {
 		return nil, fmt.Errorf("waiting for NGINX Ingress Controller service: %w", err)
 	}
 
@@ -97,7 +110,7 @@ func DeployNginxIngress(
 		defer cancel()
 
 		log.Printf("Cleaning up NGINX Ingress Controller")
-		if err := framework.UninstallChart(cleanupCtx, settings, nginxIngressReleaseName, namespace); err != nil {
+		if err := framework.UninstallChart(cleanupCtx, settings, cfg.releaseName, namespace); err != nil {
 			log.Printf("Uninstalling NGINX Ingress Controller chart: %v", err)
 		}
 

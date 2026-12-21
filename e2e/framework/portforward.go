@@ -329,7 +329,7 @@ func findIngressControllerService(
 		ingressnginx.Name: {"ingress-nginx-controller"},
 		kong.Name:         {"kong-kong-proxy"},
 		traefik.Name:      {"traefik"},
-		nginx.Name:        {"nginx-ingress-controller"},
+		nginx.Name:        {"nginx-ingress-controller", "nginx-ingress-crd-controller"},
 	}
 
 	names, ok := serviceNames[controllerName]
