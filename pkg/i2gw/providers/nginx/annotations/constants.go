@@ -52,6 +52,9 @@ const (
 	// Body Size Annotations
 	nginxClientMaxBodySizeAnnotation = nginxOrgPrefix + "client-max-body-size"
 
+	//Policy attachment annotation
+	nginxPoliciesAnnotation = nginxOrgPrefix + "policies"
+
 	// Proxy timeout annotations
 	nginxProxyConnectTimeoutAnnotation = nginxOrgPrefix + "proxy-connect-timeout"
 	nginxProxyReadTimeoutAnnotation    = nginxOrgPrefix + "proxy-read-timeout"

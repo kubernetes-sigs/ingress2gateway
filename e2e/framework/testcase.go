@@ -75,6 +75,14 @@ const DummyAppName2 = "dummy-app2"
 // class is used. Pass it to the nginx provider via nginx.NginxIngressClassFlag.
 const NginxIngressClass = "nginx-ic"
 
+// NginxCRDIngressClass is the ingress class of the second NGINX Ingress Controller, which has custom resources (e.g. Policy) enabled.
+const NginxCRDIngressClass = "nginx-ic-crd"
+
+// DeployOptions carries per-test-case options that affect provider deployment.
+type DeployOptions struct {
+	NginxCustomResources bool
+}
+
 // Backend describes a backend application to deploy for a test case.
 type Backend struct {
 	// Name is the Kubernetes name for the deployment and service.
@@ -98,6 +106,10 @@ type TestCase struct {
 	AllowExperimentalGWAPI bool
 	Emitter                string
 	Verifiers              map[string][]Verifier
+	// NginxCustomResources makes the nginx provider use the controller with custom resources enabled instead of the default one. (class NginxCRDIngressClass)
+	NginxCustomResources bool
+	// Resources are arbitrary objects (e.g. NGINX Policies) created in the app namespace before the ingresses
+	Resources []unstructured.Unstructured
 }
 
 // TestEnv holds the runtime context created during test environment setup.
@@ -125,6 +137,7 @@ type DeployProvidersFunc func(
 	kubeconfig string,
 	providers []string,
 	gwImpl string,
+	opts DeployOptions,
 	skipCleanup bool,
 ) []Resource
 
@@ -142,7 +155,7 @@ type DeployGatewayImplFunc func(
 
 // SetupTestEnv creates the test namespace and deploys CRDs, providers and the gateway
 // implementation.
-func SetupTestEnv(t *testing.T, providers []string, gatewayImplementation string, deployProviders DeployProvidersFunc, deployGWImpl DeployGatewayImplFunc) *TestEnv {
+func SetupTestEnv(t *testing.T, providers []string, gatewayImplementation string, opts DeployOptions, deployProviders DeployProvidersFunc, deployGWImpl DeployGatewayImplFunc) *TestEnv {
 	t.Parallel()
 
 	if len(providers) == 0 {
@@ -193,7 +206,7 @@ func SetupTestEnv(t *testing.T, providers []string, gatewayImplementation string
 	})
 	require.NoError(t, crdResource.Wait(), "Gateway API CRDs installation failed")
 
-	deployedProviders := deployProviders(ctx, t, k8sClient, gwClient, kubeconfig, providers, gatewayImplementation, skipCleanup)
+	deployedProviders := deployProviders(ctx, t, k8sClient, gwClient, kubeconfig, providers, gatewayImplementation, opts, skipCleanup)
 	gwImpl := deployGWImpl(ctx, t, k8sClient, apiextensionsClient, gwClient, kubeconfig, gatewayImplementation, skipCleanup)
 
 	resources := append(deployedProviders, gwImpl)
@@ -277,6 +290,14 @@ func (env *TestEnv) Run(tc *TestCase) {
 		t.Cleanup(cleanupConfigMaps)
 	}
 
+	// Resources are arbitrary objects (e.g. NGINX Policies), created with the same dynamic-client
+	// helper used for emitter-produced gateway extensions.
+	if len(tc.Resources) > 0 {
+		cleanupResources, resErr := createGatewayExtensions(ctx, t, env.restConfig, env.Namespace, tc.Resources, env.SkipCleanup)
+		require.NoError(t, resErr, "creating resources")
+		t.Cleanup(cleanupResources)
+	}
+
 	cleanupIngresses, err := createIngresses(ctx, t, env.K8sClient, env.Namespace, tc.Ingresses, env.SkipCleanup)
 	require.NoError(t, err)
 	t.Cleanup(cleanupIngresses)
@@ -289,6 +310,7 @@ func (env *TestEnv) Run(tc *TestCase) {
 		env.restConfig,
 		tc.Providers,
 		testCaseNeedsHTTPS(tc),
+		tc.NginxCustomResources,
 	)
 	t.Cleanup(func() {
 		for _, pf := range ingressPortForwarders {
@@ -359,6 +381,7 @@ func setUpIngressPortForwarding(
 	restConfig *rest.Config,
 	providers []string,
 	useHTTPS bool,
+	nginxCRD bool,
 ) ([]*portForwarder, map[string]addresses) {
 	var pfs []*portForwarder
 	pfAddresses := make(map[string]addresses)
@@ -379,8 +402,13 @@ func setUpIngressPortForwarding(
 			ingressNS = fmt.Sprintf("%s-traefik", E2EPrefix)
 			ingressClass = traefik.TraefikIngressClass
 		case nginx.Name:
-			ingressNS = fmt.Sprintf("%s-nginx-ingress", E2EPrefix)
-			ingressClass = NginxIngressClass
+			if nginxCRD {
+				ingressNS = fmt.Sprintf("%s-nginx-ingress-crd", E2EPrefix)
+				ingressClass = NginxCRDIngressClass
+			} else {
+				ingressNS = fmt.Sprintf("%s-nginx-ingress", E2EPrefix)
+				ingressClass = NginxIngressClass
+			}
 		default:
 			t.Fatalf("Unknown ingress provider: %s", p)
 		}
