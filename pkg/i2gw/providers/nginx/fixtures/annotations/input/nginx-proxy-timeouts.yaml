@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: proxy-timeouts-ingress
+  namespace: default
+  annotations:
+    nginx.org/proxy-connect-timeout: "10s"
+    nginx.org/proxy-read-timeout: "1m30s"
+    nginx.org/proxy-send-timeout: "30"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: proxy-timeouts.example.com
+      http:
+        paths:
+          - path: /helloworld.Greeter/SayHello
+            pathType: Prefix
+            backend:
+              service:
+                name: proxy-timeouts-svc
+                port:
+                  number: 8080

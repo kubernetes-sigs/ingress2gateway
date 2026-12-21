@@ -1,0 +1,55 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-b3b824c-dirty
+  name: nginx
+  namespace: default
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: proxy-timeouts.example.com
+    name: proxy-timeouts-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-b3b824c-dirty
+  name: proxy-timeouts-ingress-proxy-timeouts-example-com
+  namespace: default
+spec:
+  hostnames:
+  - proxy-timeouts.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: proxy-timeouts-svc
+      port: 8080
+    matches:
+    - path:
+        type: PathPrefix
+        value: /helloworld.Greeter/SayHello
+    name: rule-0
+status:
+  parents: []
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ProxySettingsPolicy
+metadata:
+  name: proxy-timeouts-ingress-proxy-timeouts-example-com-proxy-settings
+  namespace: default
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: proxy-timeouts-ingress-proxy-timeouts-example-com
+  timeout:
+    connect: 10s
+    read: 90s
+    send: 30s
+status:
+  ancestors: null

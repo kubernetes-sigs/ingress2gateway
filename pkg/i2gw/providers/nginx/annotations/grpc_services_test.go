@@ -138,6 +138,47 @@ func TestGRPCServicesRemoveHTTPRoute(t *testing.T) {
 	}
 }
 
+func TestGRPCServicesWarnsWhenProxyTimeoutsAreConfigured(t *testing.T) {
+	ingress := networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "grpc-ingress",
+			Namespace: "default",
+			Annotations: map[string]string{
+				nginxGRPCServicesAnnotation:     "grpc-service",
+				nginxProxyReadTimeoutAnnotation: "30s",
+			},
+		},
+		Spec: networkingv1.IngressSpec{
+			Rules: []networkingv1.IngressRule{{
+				IngressRuleValue: networkingv1.IngressRuleValue{
+					HTTP: &networkingv1.HTTPIngressRuleValue{Paths: []networkingv1.HTTPIngressPath{{
+						Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
+							Name: "grpc-service",
+						}},
+					}}},
+				},
+			}},
+		},
+	}
+
+	report := notifications.NewReport(true)
+	errs := GRPCServicesFeature(report.Notifier("nginx"), []networkingv1.Ingress{ingress}, nil, &providerir.ProviderIR{})
+	if len(errs) != 0 {
+		t.Fatalf("GRPCServicesFeature() returned errors: %v", errs)
+	}
+
+	got := report.Notifications()["nginx"]
+	if len(got) != 1 {
+		t.Fatalf("got %d notifications, want 1", len(got))
+	}
+	if got[0].Type != notifications.WarningNotification {
+		t.Errorf("notification type = %q, want %q", got[0].Type, notifications.WarningNotification)
+	}
+	if got[0].Message != "Proxy timeout annotations are not supported for gRPC routes by NGINX Gateway Fabric; proxy timeouts will not be converted for gRPC routes." {
+		t.Errorf("notification message = %q", got[0].Message)
+	}
+}
+
 func TestGRPCServicesWithMixedServices(t *testing.T) {
 	ingress := networkingv1.Ingress{
 		ObjectMeta: metav1.ObjectMeta{

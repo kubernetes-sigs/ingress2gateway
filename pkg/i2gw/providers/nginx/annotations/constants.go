@@ -54,6 +54,11 @@ const (
 
 	//Policy attachment annotation
 	nginxPoliciesAnnotation = nginxOrgPrefix + "policies"
+
+	// Proxy timeout annotations
+	nginxProxyConnectTimeoutAnnotation = nginxOrgPrefix + "proxy-connect-timeout"
+	nginxProxyReadTimeoutAnnotation    = nginxOrgPrefix + "proxy-read-timeout"
+	nginxProxySendTimeoutAnnotation    = nginxOrgPrefix + "proxy-send-timeout"
 )
 
 // NginxIngressClass class name
