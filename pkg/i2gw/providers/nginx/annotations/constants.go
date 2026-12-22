@@ -57,6 +57,26 @@ const (
 	nginxPoliciesAnnotation = nginxOrgPrefix + "policies"
 )
 
+// supportedAnnotations lists every nginx.org/* annotation that has a conversion.
+// Adding an annotation here suppresses the "unsupported annotation" warning for it.
+var supportedAnnotations = map[string]struct{}{
+	nginxRewritesAnnotation:              {},
+	nginxRedirectToHTTPSAnnotation:       {},
+	nginxProxyHideHeadersAnnotation:      {},
+	nginxProxySetHeadersAnnotation:       {},
+	nginxListenPortsAnnotation:           {},
+	nginxListenPortsSSLAnnotation:        {},
+	nginxSSLServicesAnnotation:           {},
+	nginxGRPCServicesAnnotation:          {},
+	nginxWebSocketServicesAnnotation:     {},
+	nginxPathRegexAnnotation:             {},
+	nginxHSTSAnnotation:                  {},
+	nginxHSTSIncludeSubdomainsAnnotation: {},
+	nginxHSTSMaxAgeAnnotation:            {},
+	nginxClientMaxBodySizeAnnotation:     {},
+	nginxPoliciesAnnotation:              {},
+}
+
 // NginxIngressClass class name
 const (
 	NginxIngressClass = "nginx"
