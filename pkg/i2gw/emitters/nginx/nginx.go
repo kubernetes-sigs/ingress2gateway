@@ -68,4 +68,6 @@ func (e *Emitter) Emit(ir emitterir.EmitterIR) (i2gw.GatewayResources, field.Err
 // ToNginxResources processes emitterIR and adds nginx-specific extensions to gatewayResources
 func (e *Emitter) ToNginxResources(ir emitterir.EmitterIR, gwResources *i2gw.GatewayResources) {
 	e.emitClientSettingsPolicies(ir, gwResources)
+	e.emitLocationSnippetsFilter(ir, gwResources)
+	e.emitServerSnippetsFilter(ir, gwResources)
 }

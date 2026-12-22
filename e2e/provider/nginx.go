@@ -78,6 +78,7 @@ func deployNginxIngress(
 			"ingressClass": map[string]interface{}{"name": cfg.ingressClass},
 			// Without custom resources the Policy/VirtualServer/etc. CRDs aren't installed.
 			"enableCustomResources": cfg.customResources,
+			"enableSnippets":        true,
 			"telemetryReporting":    map[string]interface{}{"enable": false},
 			"service": map[string]interface{}{
 				// Traffic is sent through a port forward, so a LoadBalancer isn't needed.

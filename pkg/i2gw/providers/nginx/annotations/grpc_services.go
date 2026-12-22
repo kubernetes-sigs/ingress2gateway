@@ -80,6 +80,7 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 		}
 
 		var grpcRouteRules []gatewayv1.GRPCRouteRule
+		var grpcRuleBackendSources [][]providerir.BackendSource
 
 		// Get existing HTTPRoute to copy filters and check for rules
 		httpRouteContext, httpRouteExists := ir.HTTPRoutes[routeKey]
@@ -134,6 +135,9 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 				}
 
 				grpcRouteRules = append(grpcRouteRules, grpcRule)
+				grpcRuleBackendSources = append(grpcRuleBackendSources, []providerir.BackendSource{
+					{Ingress: &ingress, Path: &path},
+				})
 			}
 		}
 
@@ -172,7 +176,8 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 			}
 
 			ir.GRPCRoutes[routeKey] = providerir.GRPCRouteContext{
-				GRPCRoute: grpcRoute,
+				GRPCRoute:          grpcRoute,
+				RuleBackendSources: grpcRuleBackendSources,
 			}
 
 			// Remove HTTP rules that correspond to gRPC services from the HTTPRoute

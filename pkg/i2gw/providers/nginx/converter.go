@@ -48,6 +48,8 @@ func newResourcesToIRConverter(notify notifications.NotifyFunc) *resourcesToIRCo
 			annotations.GRPCServicesFeature,
 			annotations.RewriteTargetFeature,
 			annotations.BodySizeFeature,
+			annotations.LocationSnippetsFeature,
+			annotations.ServerSnippetsFeature,
 		},
 		implementationSpecificOptions: i2gw.ProviderImplementationSpecificOptions{},
 		notify:                        notify,

@@ -53,6 +53,10 @@ const (
 	// Body Size Annotations
 	nginxClientMaxBodySizeAnnotation = nginxOrgPrefix + "client-max-body-size"
 
+	// Snippets Annotations
+	nginxLocationSnippetsAnnotation = nginxOrgPrefix + "location-snippets"
+	nginxServerSnippetsAnnotation   = nginxOrgPrefix + "server-snippets"
+
 	//Policy attachment annotation
 	nginxPoliciesAnnotation = nginxOrgPrefix + "policies"
 )

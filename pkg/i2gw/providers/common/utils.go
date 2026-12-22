@@ -28,6 +28,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
+
+	providerir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/provider_intermediate"
 )
 
 func GetIngressClass(ingress networkingv1.Ingress) string {
@@ -290,29 +292,42 @@ func ConvertHTTPFiltersToGRPCFilters(httpFilters []gatewayv1.HTTPRouteFilter) GR
 // RemoveGRPCRulesFromHTTPRoute removes HTTPRoute rules that target gRPC services.
 // When route rules are converted from HTTP to gRPC routes, this function cleans up the original
 // HTTPRoute by removing backend references to those gRPC services, preventing duplicate routing.
-func RemoveGRPCRulesFromHTTPRoute(httpRoute *gatewayv1.HTTPRoute, grpcServiceSet map[string]struct{}) []gatewayv1.HTTPRouteRule {
+func RemoveGRPCRulesFromHTTPRoute(ctx *providerir.HTTPRouteContext, grpcServiceSet map[string]struct{}) {
 	var remainingRules []gatewayv1.HTTPRouteRule
+	var remainingSources [][]providerir.BackendSource
 
-	for _, rule := range httpRoute.Spec.Rules {
+	for ruleIdx, rule := range ctx.HTTPRoute.Spec.Rules {
+		var ruleSources []providerir.BackendSource
+		if ruleIdx < len(ctx.RuleBackendSources) {
+			ruleSources = ctx.RuleBackendSources[ruleIdx]
+		}
+		sourcesAligned := len(ruleSources) == len(rule.BackendRefs)
+
 		var remainingBackendRefs []gatewayv1.HTTPBackendRef
-
-		// Check each backend ref in the rule
-		for _, backendRef := range rule.BackendRefs {
-			serviceName := string(backendRef.BackendRef.BackendObjectReference.Name)
-			// Only keep backend refs that are NOT gRPC services
-			if _, isGRPCService := grpcServiceSet[serviceName]; !isGRPCService {
-				remainingBackendRefs = append(remainingBackendRefs, backendRef)
+		var remainingRuleSources []providerir.BackendSource
+		for backendIdx, backendRef := range rule.BackendRefs {
+			if _, isGRPCService := grpcServiceSet[string(backendRef.Name)]; isGRPCService {
+				continue
+			}
+			remainingBackendRefs = append(remainingBackendRefs, backendRef)
+			if sourcesAligned {
+				remainingRuleSources = append(remainingRuleSources, ruleSources[backendIdx])
 			}
 		}
 
-		// If any backend refs remain, keep the rule
-		if len(remainingBackendRefs) > 0 {
-			rule.BackendRefs = remainingBackendRefs
-			remainingRules = append(remainingRules, rule)
+		if len(remainingBackendRefs) == 0 {
+			continue
 		}
+		if !sourcesAligned {
+			remainingRuleSources = ruleSources
+		}
+		rule.BackendRefs = remainingBackendRefs
+		remainingRules = append(remainingRules, rule)
+		remainingSources = append(remainingSources, remainingRuleSources)
 	}
 
-	return remainingRules
+	ctx.HTTPRoute.Spec.Rules = remainingRules
+	ctx.RuleBackendSources = remainingSources
 }
 
 // CreateBackendTLSPolicy creates a BackendTLSPolicy for the given service

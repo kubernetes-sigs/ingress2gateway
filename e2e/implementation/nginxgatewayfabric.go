@@ -59,6 +59,9 @@ func DeployNginxGatewayFabric(
 			"productTelemetry": map[string]interface{}{
 				"enable": false,
 			},
+			"snippets": map[string]interface{}{
+				"enable": true,
+			},
 		},
 		"nginx": map[string]interface{}{
 			"service": map[string]interface{}{

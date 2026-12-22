@@ -25,6 +25,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
+
+	providerir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/provider_intermediate"
 )
 
 func TestGroupIngressPathsByMatchKey(t *testing.T) {
@@ -920,7 +922,9 @@ func TestRemoveGRPCRulesFromHTTPRoute(t *testing.T) {
 	for _, tc := range testCases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			result := RemoveGRPCRulesFromHTTPRoute(tc.httpRoute, tc.grpcServiceSet)
+			ctx := &providerir.HTTPRouteContext{HTTPRoute: *tc.httpRoute}
+			RemoveGRPCRulesFromHTTPRoute(ctx, tc.grpcServiceSet)
+			result := ctx.HTTPRoute.Spec.Rules
 			require.Len(t, result, tc.expectedRules)
 
 			// For the mixed backend refs test, verify that only non-gRPC services remain
@@ -930,6 +934,39 @@ func TestRemoveGRPCRulesFromHTTPRoute(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRemoveGRPCRulesFromHTTPRoute_KeepsSourcesAligned(t *testing.T) {
+	backend := func(name string) gatewayv1.HTTPBackendRef {
+		return gatewayv1.HTTPBackendRef{BackendRef: gatewayv1.BackendRef{
+			BackendObjectReference: gatewayv1.BackendObjectReference{Name: gatewayv1.ObjectName(name)},
+		}}
+	}
+	source := func(ingressName string) providerir.BackendSource {
+		return providerir.BackendSource{Ingress: &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: ingressName}}}
+	}
+
+	ctx := &providerir.HTTPRouteContext{
+		HTTPRoute: gatewayv1.HTTPRoute{Spec: gatewayv1.HTTPRouteSpec{Rules: []gatewayv1.HTTPRouteRule{
+			{BackendRefs: []gatewayv1.HTTPBackendRef{backend("grpc-service")}},
+			{BackendRefs: []gatewayv1.HTTPBackendRef{backend("grpc-service"), backend("http-a")}},
+			{BackendRefs: []gatewayv1.HTTPBackendRef{backend("http-b")}},
+		}}},
+		RuleBackendSources: [][]providerir.BackendSource{
+			{source("grpc-ing")},
+			{source("grpc-ing"), source("ing-a")},
+			{source("ing-b")},
+		},
+	}
+
+	RemoveGRPCRulesFromHTTPRoute(ctx, map[string]struct{}{"grpc-service": {}})
+
+	require.Len(t, ctx.HTTPRoute.Spec.Rules, 2)
+	require.Len(t, ctx.RuleBackendSources, 2)
+	require.Len(t, ctx.RuleBackendSources[0], 1)
+	require.Equal(t, "ing-a", ctx.RuleBackendSources[0][0].Ingress.Name)
+	require.Len(t, ctx.RuleBackendSources[1], 1)
+	require.Equal(t, "ing-b", ctx.RuleBackendSources[1][0].Ingress.Name)
 }
 
 func TestCreateBackendTLSPolicy(t *testing.T) {
