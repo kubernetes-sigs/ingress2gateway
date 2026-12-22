@@ -37,14 +37,15 @@ func newResourcesToIRConverter(notify notifications.NotifyFunc) *resourcesToIRCo
 	return &resourcesToIRConverter{
 		featureParsers: []i2gw.FeatureParser{
 			annotations.ListenPortsFeature,
-			annotations.RewriteTargetFeature,
 			annotations.HeaderManipulationFeature,
 			annotations.PathRegexFeature,
+			annotations.RewritesFeature,
 			annotations.SSLRedirectFeature,
 			annotations.HSTSFeature,
 			annotations.WebSocketServicesFeature,
 			annotations.SSLServicesFeature,
 			annotations.GRPCServicesFeature,
+			annotations.RewriteTargetFeature,
 			annotations.BodySizeFeature,
 		},
 		implementationSpecificOptions: i2gw.ProviderImplementationSpecificOptions{},

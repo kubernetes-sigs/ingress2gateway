@@ -47,6 +47,7 @@ func ToEmitterIR(pIR ProviderIR) emitterir.EmitterIR {
 	for k, v := range pIR.HTTPRoutes {
 		ctx := emitterir.HTTPRouteContext{HTTPRoute: v.HTTPRoute}
 		copyBodySizeToEmitterIR(v.ProviderSpecificIR, &ctx)
+		copyPathRewriteToEmitterIR(v.ProviderSpecificIR, &ctx)
 		eIR.HTTPRoutes[k] = ctx
 	}
 	for k, v := range pIR.GatewayClasses {
@@ -87,4 +88,11 @@ func copyBodySizeToEmitterIR(providerRoute ProviderSpecificHTTPRouteIR, emitterR
 		return
 	}
 	emitterRoute.BodySizeByRuleIdx = providerRoute.BodySizeByRuleIdx
+}
+
+func copyPathRewriteToEmitterIR(providerRoute ProviderSpecificHTTPRouteIR, emitterRoute *emitterir.HTTPRouteContext) {
+	if len(providerRoute.PathRewriteByRuleIdx) == 0 {
+		return
+	}
+	emitterRoute.PathRewriteByRuleIdx = providerRoute.PathRewriteByRuleIdx
 }

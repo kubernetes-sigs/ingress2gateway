@@ -22,6 +22,7 @@ const (
 
 	// Standard annotations that map directly to Gateway API
 	nginxRewritesAnnotation        = nginxOrgPrefix + "rewrites"
+	nginxRewriteTargetAnnotation   = nginxOrgPrefix + "rewrite-target"
 	nginxRedirectToHTTPSAnnotation = nginxOrgPrefix + "redirect-to-https"
 
 	// Header manipulation annotations

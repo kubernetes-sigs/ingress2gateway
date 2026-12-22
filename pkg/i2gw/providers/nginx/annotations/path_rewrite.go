@@ -17,6 +17,7 @@ limitations under the License.
 package annotations
 
 import (
+	"fmt"
 	"strings"
 
 	networkingv1 "k8s.io/api/networking/v1"
@@ -27,61 +28,112 @@ import (
 
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
 	providerir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/provider_intermediate"
-	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/providers/common"
 )
 
-// RewriteTargetFeature converts nginx.org/rewrites annotation to URLRewrite filter
-func RewriteTargetFeature(_ notifications.NotifyFunc, ingresses []networkingv1.Ingress, _ map[types.NamespacedName]map[string]int32, ir *providerir.ProviderIR) field.ErrorList {
-	var errs field.ErrorList
-
-	ruleGroups := common.GetRuleGroups(ingresses)
-	for _, rg := range ruleGroups {
-		for _, rule := range rg.Rules {
-			rewriteValue, exists := rule.Ingress.Annotations[nginxRewritesAnnotation]
-			if !exists || rewriteValue == "" {
-				continue
-			}
-
-			rewriteRules := parseRewriteRules(rewriteValue)
-			if len(rewriteRules) == 0 {
-				continue
-			}
-
-			// Get the HTTPRoute for this rule group
-			key := types.NamespacedName{Namespace: rule.Ingress.Namespace, Name: common.RouteName(rg.Name, rg.Host)}
-			httpRouteContext, ok := ir.HTTPRoutes[key]
-			if !ok {
-				continue
-			}
-
-			for i := range httpRouteContext.HTTPRoute.Spec.Rules {
-				for _, path := range rule.IngressRule.HTTP.Paths {
-					serviceName := path.Backend.Service.Name
-					if rewritePath, hasRewrite := rewriteRules[serviceName]; hasRewrite {
-						filter := gatewayv1.HTTPRouteFilter{
-							Type: gatewayv1.HTTPRouteFilterURLRewrite,
-							URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
-								Path: &gatewayv1.HTTPPathModifier{
-									Type:               gatewayv1.PrefixMatchHTTPPathModifier,
-									ReplacePrefixMatch: ptr.To(rewritePath),
-								},
-							},
-						}
-
-						if httpRouteContext.HTTPRoute.Spec.Rules[i].Filters == nil {
-							httpRouteContext.HTTPRoute.Spec.Rules[i].Filters = []gatewayv1.HTTPRouteFilter{}
-						}
-						httpRouteContext.HTTPRoute.Spec.Rules[i].Filters = append(httpRouteContext.HTTPRoute.Spec.Rules[i].Filters, filter)
-					}
-				}
-			}
-
-			// Update the HTTPRoute in the IR
-			ir.HTTPRoutes[key] = httpRouteContext
+// RewritesFeature converts the nginx.org/rewrites annotation into a URLRewrite filter on each
+// HTTPRoute rule whose backends are rewritten services of the Ingress that contributed them.
+func RewritesFeature(notify notifications.NotifyFunc, _ []networkingv1.Ingress, _ map[types.NamespacedName]map[string]int32, ir *providerir.ProviderIR) field.ErrorList {
+	rewritesByIngress := map[types.NamespacedName]map[string]string{}
+	rewritesFor := func(ing *networkingv1.Ingress) map[string]string {
+		key := types.NamespacedName{Namespace: ing.Namespace, Name: ing.Name}
+		rewrites, ok := rewritesByIngress[key]
+		if !ok {
+			rewrites = parseRewriteRules(ing.Annotations[nginxRewritesAnnotation])
+			rewritesByIngress[key] = rewrites
 		}
+		return rewrites
 	}
 
-	return errs
+	for key, route := range ir.HTTPRoutes {
+		rules := route.HTTPRoute.Spec.Rules
+		for ruleIdx := range rules {
+			if ruleIdx >= len(route.RuleBackendSources) {
+				continue
+			}
+			rewritePath, source, consistent := ruleRewrite(rules[ruleIdx], route.RuleBackendSources[ruleIdx], rewritesFor)
+			if source == nil {
+				continue
+			}
+			if !consistent {
+				notify(notifications.WarningNotification, fmt.Sprintf(
+					"%s: backends sharing path %q have different rewrites, skipping rewrite for this path",
+					nginxRewritesAnnotation, rulePathValue(rules[ruleIdx])), source)
+				continue
+			}
+			filter, err := rewritesFilter(rules[ruleIdx], rewritePath)
+			if err != nil {
+				notify(notifications.WarningNotification, fmt.Sprintf("%s: %v, skipping rewrite", nginxRewritesAnnotation, err), source)
+				continue
+			}
+			rules[ruleIdx].Filters = append(rules[ruleIdx].Filters, filter)
+		}
+		ir.HTTPRoutes[key] = route
+	}
+
+	return nil
+}
+
+// ruleRewrite returns the rewrite path for a rule and the Ingress it came from. source is nil when no
+// backend of the rule is rewritten; consistent is false when the rule's backends disagree on the rewrite.
+func ruleRewrite(rule gatewayv1.HTTPRouteRule, sources []providerir.BackendSource, rewritesFor func(*networkingv1.Ingress) map[string]string) (rewritePath string, source *networkingv1.Ingress, consistent bool) {
+	rewritten := 0
+	consistent = true
+	for backendIdx, ref := range rule.BackendRefs {
+		if backendIdx >= len(sources) || sources[backendIdx].Ingress == nil {
+			continue
+		}
+		ing := sources[backendIdx].Ingress
+		path, ok := rewritesFor(ing)[string(ref.Name)]
+		if !ok {
+			continue
+		}
+		if source != nil && path != rewritePath {
+			consistent = false
+		}
+		rewritePath, source = path, ing
+		rewritten++
+	}
+	if source != nil && rewritten != len(rule.BackendRefs) {
+		consistent = false
+	}
+	return rewritePath, source, consistent
+}
+
+// rewritesFilter builds the URLRewrite equivalent of NIC's proxy_pass URI, which replaces the part of
+// the request URI matched by the location.
+func rewritesFilter(rule gatewayv1.HTTPRouteRule, rewritePath string) (gatewayv1.HTTPRouteFilter, error) {
+	if len(rule.Matches) != 1 || rule.Matches[0].Path == nil || rule.Matches[0].Path.Type == nil {
+		return gatewayv1.HTTPRouteFilter{}, fmt.Errorf("rule must have exactly one path match")
+	}
+
+	modifier := &gatewayv1.HTTPPathModifier{}
+	switch matchType := *rule.Matches[0].Path.Type; matchType {
+	case gatewayv1.PathMatchPathPrefix:
+		modifier.Type = gatewayv1.PrefixMatchHTTPPathModifier
+		modifier.ReplacePrefixMatch = ptr.To(rewritePath)
+	case gatewayv1.PathMatchExact:
+		// An exact location matches the whole URI, so NGINX replaces the whole path.
+		modifier.Type = gatewayv1.FullPathHTTPPathModifier
+		modifier.ReplaceFullPath = ptr.To(rewritePath)
+	case gatewayv1.PathMatchRegularExpression:
+		// NGINX rejects proxy_pass with a URI inside a regex location.
+		return gatewayv1.HTTPRouteFilter{}, fmt.Errorf("path %q uses %s matching, which NGINX cannot rewrite with proxy_pass", rulePathValue(rule), matchType)
+	default:
+		return gatewayv1.HTTPRouteFilter{}, fmt.Errorf("path %q uses unsupported match type %q", rulePathValue(rule), matchType)
+	}
+
+	return gatewayv1.HTTPRouteFilter{
+		Type:       gatewayv1.HTTPRouteFilterURLRewrite,
+		URLRewrite: &gatewayv1.HTTPURLRewriteFilter{Path: modifier},
+	}, nil
+}
+
+// rulePathValue returns the path of the rule's single match, or "" if it has none.
+func rulePathValue(rule gatewayv1.HTTPRouteRule) string {
+	if len(rule.Matches) == 1 && rule.Matches[0].Path != nil && rule.Matches[0].Path.Value != nil {
+		return *rule.Matches[0].Path.Value
+	}
+	return ""
 }
 
 // parseRewriteRules parses nginx.org/rewrites annotation format

@@ -77,6 +77,8 @@ func SSLRedirectFeature(_ notifications.NotifyFunc, ingresses []networkingv1.Ing
 					},
 				}
 				httpRouteContext.HTTPRoute.Spec.Rules = append([]gatewayv1.HTTPRouteRule{redirectRule}, httpRouteContext.HTTPRoute.Spec.Rules...)
+				// The redirect rule has no backends; keep RuleBackendSources aligned with Spec.Rules.
+				httpRouteContext.RuleBackendSources = append([][]providerir.BackendSource{nil}, httpRouteContext.RuleBackendSources...)
 
 				ir.HTTPRoutes[routeKey] = httpRouteContext
 			}

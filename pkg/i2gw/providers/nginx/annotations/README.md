@@ -15,7 +15,9 @@ This directory contains the implementation of [NGINX Ingress Controller](https:/
 - **`listen_ports.go`** - Custom port listeners (`listen-ports`, `listen-ports-ssl`)
 - **`path_matching.go`** - Path regex matching (`path-regex`)
 - **`path_rewrite.go`** - URL rewriting (`rewrites`)
+- **`rewrite_target.go`** - Full path rewriting (`rewrite-target`)
 - **`ssl_redirect.go`** - SSL/HTTPS redirects (`redirect-to-https`)
+- **`client_max_body_size.go`** - Maximum request body size (`client_max_body_size`)
 - **`cors_policy.go`** - CORS from `Policy` resources (`policies`)
 
 ## Exported Functions
@@ -29,8 +31,10 @@ Each annotation file exports a main feature function:
 - `HSTSFeature` - Processes HSTS header annotations
 - `ListenPortsFeature` - Processes custom port listener annotations
 - `PathRegexFeature` - Processes path regex annotations
-- `RewriteTargetFeature` - Processes URL rewrite annotations
+- `RewritesFeature` - Processes URL rewrite annotations
+- `RewriteTargetFeature` - Processes the `rewrite-target` annotation
 - `SSLRedirectFeature` - Processes SSL redirect annotations
+- `BodySizeFeature` - Process `client-max-body-size` annotation
 - `CORSPolicyFeature` - Processes CORS `Policy` resources attached with the `nginx.org/policies` annotation. It is built from the policy store, so it is invoked directly from `../converter.go` before the other features rather than listed in `featureParsers`.
 
 ## Testing

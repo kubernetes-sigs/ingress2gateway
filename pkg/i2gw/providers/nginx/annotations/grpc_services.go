@@ -80,7 +80,6 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 		}
 
 		var grpcRouteRules []gatewayv1.GRPCRouteRule
-		var remainingHTTPRules []gatewayv1.HTTPRouteRule
 
 		// Get existing HTTPRoute to copy filters and check for rules
 		httpRouteContext, httpRouteExists := ir.HTTPRoutes[routeKey]
@@ -178,14 +177,12 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 
 			// Remove HTTP rules that correspond to gRPC services from the HTTPRoute
 			if httpRouteExists {
-				remainingHTTPRules = common.RemoveGRPCRulesFromHTTPRoute(&httpRouteContext.HTTPRoute, grpcServiceSet)
+				removeGRPCBackends(&httpRouteContext, grpcServiceSet)
 
 				// If no rules remain, remove the entire HTTPRoute
-				if len(remainingHTTPRules) == 0 {
+				if len(httpRouteContext.HTTPRoute.Spec.Rules) == 0 {
 					delete(ir.HTTPRoutes, routeKey)
 				} else {
-					// Update HTTPRoute with remaining rules
-					httpRouteContext.HTTPRoute.Spec.Rules = remainingHTTPRules
 					ir.HTTPRoutes[routeKey] = httpRouteContext
 				}
 			}
@@ -193,6 +190,38 @@ func processGRPCServicesAnnotation(notify notifications.NotifyFunc, ingress netw
 	}
 
 	return errs
+}
+
+// removeGRPCBackends drops backends that target gRPC services, removing rules left without backends.
+// RuleBackendSources is filtered in lockstep so rule-indexed features stay aligned with Spec.Rules.
+func removeGRPCBackends(ctx *providerir.HTTPRouteContext, grpcServiceSet map[string]struct{}) {
+	var rules []gatewayv1.HTTPRouteRule
+	var sources [][]providerir.BackendSource
+
+	for ruleIdx, rule := range ctx.HTTPRoute.Spec.Rules {
+		var keptRefs []gatewayv1.HTTPBackendRef
+		var keptSources []providerir.BackendSource
+
+		for backendIdx, ref := range rule.BackendRefs {
+			if _, isGRPC := grpcServiceSet[string(ref.Name)]; isGRPC {
+				continue
+			}
+			keptRefs = append(keptRefs, ref)
+			if ruleIdx < len(ctx.RuleBackendSources) && backendIdx < len(ctx.RuleBackendSources[ruleIdx]) {
+				keptSources = append(keptSources, ctx.RuleBackendSources[ruleIdx][backendIdx])
+			}
+		}
+
+		if len(keptRefs) == 0 {
+			continue
+		}
+		rule.BackendRefs = keptRefs
+		rules = append(rules, rule)
+		sources = append(sources, keptSources)
+	}
+
+	ctx.HTTPRoute.Spec.Rules = rules
+	ctx.RuleBackendSources = sources
 }
 
 // findAndConvertFiltersForGRPCPath finds the HTTP rule that matches the given path and converts its filters to gRPC filters

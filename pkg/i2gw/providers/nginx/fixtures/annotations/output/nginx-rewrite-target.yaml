@@ -1,0 +1,106 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-3265d0f
+  name: nginx
+  namespace: default
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: capture.example.com
+    name: capture-example-com-http
+    port: 80
+    protocol: HTTP
+  - hostname: regex.example.com
+    name: regex-example-com-http
+    port: 80
+    protocol: HTTP
+  - hostname: simple.example.com
+    name: simple-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-3265d0f
+  name: test-rewrite-target-regex-regex-example-com
+  namespace: default
+spec:
+  hostnames:
+  - regex.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: menu-svc
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replaceFullPath: /cafe
+          type: ReplaceFullPath
+    matches:
+    - path:
+        type: RegularExpression
+        value: /menu/[a-z]+
+    name: rule-0
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-3265d0f
+  name: test-rewrite-target-simple-simple-example-com
+  namespace: default
+spec:
+  hostnames:
+  - simple.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: coffee-svc
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replaceFullPath: /cafe/coffee
+          type: ReplaceFullPath
+    matches:
+    - path:
+        type: PathPrefix
+        value: /coffee
+    name: rule-0
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-3265d0f
+  name: test-rewrite-target-capture-groups-capture-example-com
+  namespace: default
+spec:
+  hostnames:
+  - capture.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: menu-svc
+      port: 80
+    matches:
+    - path:
+        type: RegularExpression
+        value: /menu/([^/]+)/([^/]+)
+    name: rule-0
+status:
+  parents: []
