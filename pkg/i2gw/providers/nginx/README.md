@@ -31,6 +31,14 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * `nginx.org/client-max-body-size` - Set maximum request body size
 * `nginx.org/policies` - Attach Policy resources to an Ingress (only `spec.cors` is converted)
 
+### Unsupported Annotations
+
+Any `nginx.org/*` annotation that is not listed above is ignored during conversion, and a warning is printed for it, for example:
+
+    nginx.org/foo: annotation is not supported by ingress2gateway and will be ignored
+
+The warning does not affect the generated resources or the exit status. Annotations from other prefixes (for example `nginx.ingress.kubernetes.io/*` or `kubernetes.io/ingress.class`) are not checked by this provider.
+
 ## Usage
 
 ```bash
@@ -82,7 +90,7 @@ The provider supports two SSL redirect annotations with identical behavior:
 
 When adding support for new NGINX Ingress Controller annotations:
 
-1. Add the annotation constant to `annotations/constants.go`
+1. Add the annotation constant to `annotations/constants.go` and register it in `supportedAnnotations`
 2. Implement the conversion logic in the appropriate `annotations/*.go` file
 3. Add comprehensive tests in `annotations/*_test.go`
 4. Update this README with the new annotation details

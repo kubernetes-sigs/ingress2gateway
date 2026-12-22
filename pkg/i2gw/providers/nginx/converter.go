@@ -36,6 +36,7 @@ type resourcesToIRConverter struct {
 func newResourcesToIRConverter(notify notifications.NotifyFunc) *resourcesToIRConverter {
 	return &resourcesToIRConverter{
 		featureParsers: []i2gw.FeatureParser{
+			annotations.UnsupportedAnnotationsFeature,
 			annotations.ListenPortsFeature,
 			annotations.RewriteTargetFeature,
 			annotations.HeaderManipulationFeature,
