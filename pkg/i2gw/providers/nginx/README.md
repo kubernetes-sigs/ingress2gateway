@@ -31,6 +31,7 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * `nginx.org/hsts-include-subdomains` - HSTS includeSubDomains directive
 * `nginx.org/client-max-body-size` - Set maximum request body size
 * `nginx.org/location-snippets` - Custom NGINX configuration in the location context
+* `nginx.org/server-snippets` - Custom NGINX configuration in the server context
 * `nginx.org/policies` - Attach Policy resources to an Ingress (only `spec.cors` is converted)
 
 ### Unsupported Annotations

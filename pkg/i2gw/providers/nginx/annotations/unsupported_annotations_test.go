@@ -27,7 +27,7 @@ import (
 	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
 )
 
-type recordedNotification struct {
+type unsupportedNotification struct {
 	level   notifications.MessageType
 	message string
 	object  string
@@ -37,8 +37,8 @@ func TestUnsupportedAnnotationsFeature(t *testing.T) {
 	ing := func(name string, annotations map[string]string) networkingv1.Ingress {
 		return networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Annotations: annotations}}
 	}
-	warn := func(key, ingress string) recordedNotification {
-		return recordedNotification{
+	warn := func(key, ingress string) unsupportedNotification {
+		return unsupportedNotification{
 			level:   notifications.WarningNotification,
 			message: key + ": annotation is not supported by ingress2gateway and will be ignored",
 			object:  ingress,
@@ -48,7 +48,7 @@ func TestUnsupportedAnnotationsFeature(t *testing.T) {
 	tests := []struct {
 		name      string
 		ingresses []networkingv1.Ingress
-		want      []recordedNotification
+		want      []unsupportedNotification
 	}{
 		{
 			name:      "only supported annotations",
@@ -57,12 +57,12 @@ func TestUnsupportedAnnotationsFeature(t *testing.T) {
 		{
 			name:      "single unsupported annotation",
 			ingresses: []networkingv1.Ingress{ing("a", map[string]string{"nginx.org/foo": "bar"})},
-			want:      []recordedNotification{warn("nginx.org/foo", "a")},
+			want:      []unsupportedNotification{warn("nginx.org/foo", "a")},
 		},
 		{
 			name:      "empty value still warns",
 			ingresses: []networkingv1.Ingress{ing("a", map[string]string{"nginx.org/foo": ""})},
-			want:      []recordedNotification{warn("nginx.org/foo", "a")},
+			want:      []unsupportedNotification{warn("nginx.org/foo", "a")},
 		},
 		{
 			name: "mixed supported and unsupported, sorted",
@@ -71,7 +71,7 @@ func TestUnsupportedAnnotationsFeature(t *testing.T) {
 				nginxRewritesAnnotation: "svc=/",
 				"nginx.org/aaa":         "1",
 			})},
-			want: []recordedNotification{warn("nginx.org/aaa", "a"), warn("nginx.org/zzz", "a")},
+			want: []unsupportedNotification{warn("nginx.org/aaa", "a"), warn("nginx.org/zzz", "a")},
 		},
 		{
 			name: "non nginx.org annotations ignored",
@@ -88,15 +88,15 @@ func TestUnsupportedAnnotationsFeature(t *testing.T) {
 				ing("b", nil),
 				ing("c", map[string]string{"nginx.org/two": "2"}),
 			},
-			want: []recordedNotification{warn("nginx.org/one", "a"), warn("nginx.org/two", "c")},
+			want: []unsupportedNotification{warn("nginx.org/one", "a"), warn("nginx.org/two", "c")},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var got []recordedNotification
+			var got []unsupportedNotification
 			notify := func(level notifications.MessageType, message string, callingObject ...client.Object) {
-				got = append(got, recordedNotification{level, message, callingObject[0].GetName()})
+				got = append(got, unsupportedNotification{level, message, callingObject[0].GetName()})
 			}
 
 			errs := UnsupportedAnnotationsFeature(notify, tc.ingresses, nil, nil)
@@ -114,6 +114,7 @@ func TestUnsupportedAnnotationsFeature(t *testing.T) {
 func TestSupportedAnnotationsRegistered(t *testing.T) {
 	required := []string{
 		nginxRewritesAnnotation,
+		nginxRewriteTargetAnnotation,
 		nginxRedirectToHTTPSAnnotation,
 		nginxProxyHideHeadersAnnotation,
 		nginxProxySetHeadersAnnotation,
@@ -127,6 +128,8 @@ func TestSupportedAnnotationsRegistered(t *testing.T) {
 		nginxHSTSIncludeSubdomainsAnnotation,
 		nginxHSTSMaxAgeAnnotation,
 		nginxClientMaxBodySizeAnnotation,
+		nginxLocationSnippetsAnnotation,
+		nginxServerSnippetsAnnotation,
 		nginxPoliciesAnnotation,
 	}
 	for _, key := range required {

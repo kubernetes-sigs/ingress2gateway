@@ -65,6 +65,7 @@ const (
 // Adding an annotation here suppresses the "unsupported annotation" warning for it.
 var supportedAnnotations = map[string]struct{}{
 	nginxRewritesAnnotation:              {},
+	nginxRewriteTargetAnnotation:         {},
 	nginxRedirectToHTTPSAnnotation:       {},
 	nginxProxyHideHeadersAnnotation:      {},
 	nginxProxySetHeadersAnnotation:       {},
@@ -78,6 +79,8 @@ var supportedAnnotations = map[string]struct{}{
 	nginxHSTSIncludeSubdomainsAnnotation: {},
 	nginxHSTSMaxAgeAnnotation:            {},
 	nginxClientMaxBodySizeAnnotation:     {},
+	nginxServerSnippetsAnnotation:        {},
+	nginxLocationSnippetsAnnotation:      {},
 	nginxPoliciesAnnotation:              {},
 }
 

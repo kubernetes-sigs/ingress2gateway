@@ -44,7 +44,7 @@ func CORSPolicyFeature(store map[types.NamespacedName]*crds.Policy) i2gw.Feature
 				if i >= len(route.RuleBackendSources) {
 					continue
 				}
-				ing := ingressForRule(route.RuleBackendSources[i])
+				ing := ingressForRule(notify, route.RuleBackendSources[i], nginxPoliciesAnnotation)
 				if ing == nil {
 					continue
 				}

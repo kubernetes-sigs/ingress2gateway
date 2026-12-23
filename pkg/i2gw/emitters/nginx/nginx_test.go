@@ -304,11 +304,11 @@ func quantity(value string) *resource.Quantity {
 	return &q
 }
 
-func snippets(ingressNamespace, ingressName, value string) *emitterir.Snippets {
+func snippets(ingressName, value string) *emitterir.Snippets {
 	return &emitterir.Snippets{
-		Source:   types.NamespacedName{Namespace: ingressNamespace, Name: ingressName},
+		Source:   types.NamespacedName{Namespace: "default", Name: ingressName},
 		Value:    value,
-		Metadata: emitterir.NewExtensionFeatureMetadata(ingressNamespace+"/"+ingressName, nil, "not supported"),
+		Metadata: emitterir.NewExtensionFeatureMetadata("default/"+ingressName, nil, "not supported"),
 	}
 }
 
@@ -318,8 +318,8 @@ func TestEmitSnippetsFilter(t *testing.T) {
 	httpKey := types.NamespacedName{Namespace: "default", Name: "cafe-cafe-example-com"}
 	grpcKey := types.NamespacedName{Namespace: "default", Name: "grpc-cafe-example-com"}
 
-	cafeSnippet := snippets("default", "cafe", "add_header X-Test value;")
-	otherSnippet := snippets("default", "other", "return 200;")
+	cafeSnippet := snippets("cafe", "add_header X-Test value;")
+	otherSnippet := snippets("other", "return 200;")
 
 	ir := emitterir.EmitterIR{
 		HTTPRoutes: map[types.NamespacedName]emitterir.HTTPRouteContext{
@@ -444,9 +444,9 @@ func TestEmitServerSnippetsFilter(t *testing.T) {
 	httpKey := types.NamespacedName{Namespace: "default", Name: "cafe-cafe-example-com"}
 	grpcKey := types.NamespacedName{Namespace: "default", Name: "grpc-cafe-example-com"}
 
-	cafeServer := snippets("default", "cafe", "location / { return 302 /coffee; }")
-	otherServer := snippets("default", "other", "return 404;")
-	cafeLocation := snippets("default", "cafe", "add_header X-Test value;")
+	cafeServer := snippets("cafe", "location / { return 302 /coffee; }")
+	otherServer := snippets("other", "return 404;")
+	cafeLocation := snippets("cafe", "add_header X-Test value;")
 
 	ir := emitterir.EmitterIR{
 		HTTPRoutes: map[types.NamespacedName]emitterir.HTTPRouteContext{

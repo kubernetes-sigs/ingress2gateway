@@ -71,11 +71,10 @@ func TestNginxEmitterClientSettingsPolicy(t *testing.T) {
 
 const (
 	nginxLocationSnippet = "add_header X-Location-Snippet applied always;"
-	nginxServerSnippet = `location = /server-snippet {
+	nginxServerSnippet   = `location = /server-snippet {
     	return 200 "server-snippet-applied";
 	}`
-) 
-
+)
 
 func TestNginxEmitterLocationSnippets(t *testing.T) {
 	t.Parallel()

@@ -20,6 +20,7 @@ This directory contains the implementation of [NGINX Ingress Controller](https:/
 - **`ssl_redirect.go`** - SSL/HTTPS redirects (`redirect-to-https`)
 - **`client_max_body_size.go`** - Maximum request body size (`client_max_body_size`)
 - **`cors_policy.go`** - CORS from `Policy` resources (`policies`)
+- **`snippets.go`** - Custom NGINX configuration in the server and location context
 
 ## Exported Functions
 
@@ -38,6 +39,8 @@ Each annotation file exports a main feature function:
 - `SSLRedirectFeature` - Processes SSL redirect annotations
 - `BodySizeFeature` - Process `client-max-body-size` annotation
 - `CORSPolicyFeature` - Processes CORS `Policy` resources attached with the `nginx.org/policies` annotation. It is built from the policy store, so it is invoked directly from `../converter.go` before the other features rather than listed in `featureParsers`.
+- `LocationSnippetsFeature` - Processes the `location-snippets` annotation
+- `ServerSnippetsFeature` - Processes the `server-snippets` annotation
 
 ## Testing
 

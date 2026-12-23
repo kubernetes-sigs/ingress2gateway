@@ -65,7 +65,7 @@ func RewriteTargetFeature(notify notifications.NotifyFunc, ingresses []networkin
 			if ruleIdx >= len(route.RuleBackendSources) {
 				continue
 			}
-			ing := ingressForRule(route.RuleBackendSources[ruleIdx])
+			ing := ingressForRule(notify, route.RuleBackendSources[ruleIdx], nginxRewriteTargetAnnotation)
 			if ing == nil {
 				continue
 			}
