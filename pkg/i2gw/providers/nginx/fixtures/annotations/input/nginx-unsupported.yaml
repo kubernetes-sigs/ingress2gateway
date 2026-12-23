@@ -1,0 +1,34 @@
+ # State at the time this fixture was created:
+    #   Unsupported (each emits a WARNING and is ignored):
+    #     nginx.org/lb-method
+    #     nginx.org/proxy-connect-timeout
+    #   Supported (no warning):
+    #     nginx.org/rewrites
+    #   Not an nginx.org/* annotation (never checked, no warning):
+    #     kubernetes.io/ingress.class
+    # If support is added for one of the unsupported annotations, move it to a
+    # different example and regenerate the output.
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: unsupported-test
+  namespace: default
+  annotations:
+    nginx.org/lb-method: "round_robin"
+    nginx.org/proxy-connect-timeout: "30s"
+    nginx.org/rewrites: "serviceName=app-service rewrite=/"
+    kubernetes.io/ingress.class: "nginx"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: unsupported.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app-service
+                port:
+                  number: 80

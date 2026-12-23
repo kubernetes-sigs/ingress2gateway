@@ -20,7 +20,60 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/notifications"
+	providerir "github.com/kubernetes-sigs/ingress2gateway/pkg/i2gw/provider_intermediate"
 )
+
+// ingressForRule returns the source Ingress whose value for the given annotation should be applied to a route rule.
+func ingressForRule(notify notifications.NotifyFunc, sources []providerir.BackendSource, annotation string) *networkingv1.Ingress {
+	var selected *networkingv1.Ingress
+	var selectedValue string
+	var conflicting []client.Object
+	seen := map[types.NamespacedName]struct{}{}
+
+	for _, source := range sources {
+		ingress := source.Ingress
+		if ingress == nil {
+			continue
+		}
+
+		nsName := types.NamespacedName{Namespace: ingress.Namespace, Name: ingress.Name}
+		if _, ok := seen[nsName]; ok {
+			continue
+		}
+		seen[nsName] = struct{}{}
+
+		value := strings.TrimSpace(ingress.Annotations[annotation])
+		if value == "" {
+			continue
+		}
+		if selected == nil {
+			selected = ingress
+			selectedValue = value
+			continue
+		}
+		if value != selectedValue {
+			conflicting = append(conflicting, ingress)
+		}
+	}
+
+	if len(conflicting) > 0 {
+		notify(
+			notifications.WarningNotification,
+			fmt.Sprintf("multiple Ingresses set conflicting values for the %s annotation on the same host and path; using the value from %s/%s",
+				annotation, selected.Namespace, selected.Name,
+			),
+			append([]client.Object{selected}, conflicting...)...,
+		)
+	}
+
+	return selected
+}
 
 // splitAndTrimCommaList splits a comma-separated string and trims whitespace from each part
 func splitAndTrimCommaList(input string) []string {

@@ -6,6 +6,7 @@ This directory contains the implementation of [NGINX Ingress Controller](https:/
 
 ## Structure
 
+- **`unsupported_annotations.go`** - Warns about `nginx.org/*` annotations that have no conversion
 - **`constants.go`** - All annotation constants and schema definitions
 - **`ssl_services.go`** - SSL backend services (`ssl-services`)
 - **`grpc_services.go`** - gRPC backend services (`grpc-services`)
@@ -15,13 +16,17 @@ This directory contains the implementation of [NGINX Ingress Controller](https:/
 - **`listen_ports.go`** - Custom port listeners (`listen-ports`, `listen-ports-ssl`)
 - **`path_matching.go`** - Path regex matching (`path-regex`)
 - **`path_rewrite.go`** - URL rewriting (`rewrites`)
+- **`rewrite_target.go`** - Full path rewriting (`rewrite-target`)
 - **`ssl_redirect.go`** - SSL/HTTPS redirects (`redirect-to-https`)
+- **`client_max_body_size.go`** - Maximum request body size (`client_max_body_size`)
 - **`cors_policy.go`** - CORS from `Policy` resources (`policies`)
+- **`snippets.go`** - Custom NGINX configuration in the server and location context
 
 ## Exported Functions
 
 Each annotation file exports a main feature function:
 
+- `UnsupportedAnnotationsFeature` - Emits a WARNING for every `nginx.org/*` annotation that is not listed in `supportedAnnotations`. It never returns errors, so the conversion output is unchanged.
 - `SSLServicesFeature` - Processes SSL backend services annotations
 - `GRPCServicesFeature` - Processes gRPC backend services annotations
 - `WebSocketServicesFeature` - Processes WebSocket backend services annotations
@@ -29,9 +34,13 @@ Each annotation file exports a main feature function:
 - `HSTSFeature` - Processes HSTS header annotations
 - `ListenPortsFeature` - Processes custom port listener annotations
 - `PathRegexFeature` - Processes path regex annotations
-- `RewriteTargetFeature` - Processes URL rewrite annotations
+- `RewritesFeature` - Processes URL rewrite annotations
+- `RewriteTargetFeature` - Processes the `rewrite-target` annotation
 - `SSLRedirectFeature` - Processes SSL redirect annotations
+- `BodySizeFeature` - Process `client-max-body-size` annotation
 - `CORSPolicyFeature` - Processes CORS `Policy` resources attached with the `nginx.org/policies` annotation. It is built from the policy store, so it is invoked directly from `../converter.go` before the other features rather than listed in `featureParsers`.
+- `LocationSnippetsFeature` - Processes the `location-snippets` annotation
+- `ServerSnippetsFeature` - Processes the `server-snippets` annotation
 
 ## Testing
 
@@ -46,10 +55,12 @@ Each annotation implementation includes comprehensive unit tests:
 To add a new NGINX annotation:
 
 1. Add the annotation constant to `constants.go`
-2. Create the feature implementation file (e.g., `my_feature.go`)
-3. Export the main feature function (e.g., `MyFeature`)
-4. Add comprehensive tests in `my_feature_test.go`
-5. Register the feature function in `../converter.go`
+2. Add the constant to `supportedAnnotations` in `constants.go`, otherwise users get an "annotation is not supported" warning for it
+3. Create the feature implementation file (e.g., `my_feature.go`)
+4. Export the main feature function (e.g., `MyFeature`)
+5. Add comprehensive tests in `my_feature_test.go`
+6. Register the feature function in `../converter.go`
+7. Add the constant to the `required` list in `TestSupportedAnnotationsRegistered`
 
 ## Limitations and Known Issues
 

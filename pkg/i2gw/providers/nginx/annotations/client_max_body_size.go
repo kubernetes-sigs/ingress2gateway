@@ -43,17 +43,6 @@ func parseClientMaxBodySize(value string) (*resource.Quantity, error) {
 	return &quantity, nil
 }
 
-// ingressForRule tracks the source of the ingress
-func ingressForRule(sources []providerir.BackendSource) *networkingv1.Ingress {
-	for _, source := range sources {
-		if source.Ingress != nil {
-			return source.Ingress
-		}
-	}
-	// source.Ingress is nil
-	return nil
-}
-
 // BodySizeFeature processes client-max-body-size annotation and converts to IR
 func BodySizeFeature(notify notifications.NotifyFunc, ingresses []networkingv1.Ingress, _ map[types.NamespacedName]map[string]int32, pIR *providerir.ProviderIR) field.ErrorList {
 	for key, route := range pIR.HTTPRoutes {
@@ -62,7 +51,7 @@ func BodySizeFeature(notify notifications.NotifyFunc, ingresses []networkingv1.I
 				continue
 			}
 
-			ingress := ingressForRule(route.RuleBackendSources[ruleIdx])
+			ingress := ingressForRule(notify, route.RuleBackendSources[ruleIdx], nginxClientMaxBodySizeAnnotation)
 			if ingress == nil {
 				continue
 			}

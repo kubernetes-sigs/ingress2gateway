@@ -4,14 +4,77 @@ metadata:
   name: test-rewrite
   namespace: default
   annotations:
-    nginx.org/rewrites: "serviceName=web-service rewrite=/api/v1"
+    nginx.org/rewrites: "serviceName=web-service rewrite=/api/v1;serviceName=health-service rewrite=/status"
 spec:
   ingressClassName: nginx
   rules:
   - host: example.com
     http:
       paths:
+      # Prefix path: the matched prefix is replaced (ReplacePrefixMatch).
       - path: /app
+        pathType: Prefix
+        backend:
+          service:
+            name: web-service
+            port:
+              number: 80
+      # Exact path: the whole path is replaced (ReplaceFullPath).
+      - path: /health
+        pathType: Exact
+        backend:
+          service:
+            name: health-service
+            port:
+              number: 80
+      # Service not listed in nginx.org/rewrites: no rewrite.
+      - path: /static
+        pathType: Prefix
+        backend:
+          service:
+            name: static-service
+            port:
+              number: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: test-rewrite-path-regex-exact
+  namespace: default
+  annotations:
+    nginx.org/rewrites: "serviceName=web-service rewrite=/api/v1"
+    nginx.org/path-regex: exact
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: exact.example.com
+    http:
+      paths:
+      # path-regex exact turns this into an Exact match, so the whole path is replaced.
+      - path: /app
+        pathType: Prefix
+        backend:
+          service:
+            name: web-service
+            port:
+              number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: test-rewrite-path-regex
+  namespace: default
+  annotations:
+    nginx.org/rewrites: "serviceName=web-service rewrite=/api/v1"
+    nginx.org/path-regex: case_sensitive
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: regex.example.com
+    http:
+      paths:
+      # NGINX rejects proxy_pass with a URI in a regex location: no rewrite, warning emitted.
+      - path: /app/v[0-9]+
         pathType: Prefix
         backend:
           service:

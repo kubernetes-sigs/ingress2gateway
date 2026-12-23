@@ -167,6 +167,23 @@ func LogUnparsedErrors(ir emitterir.EmitterIR, notify notifications.NotifyFunc) 
 		}
 	}
 
+	for _, grpcRouteContext := range ir.GRPCRoutes {
+		for _, unparsedExtension := range grpcRouteContext.UnparsedExtensions() {
+			if unparsedExtension == nil {
+				continue
+			}
+			paths := make([]string, 0, len(unparsedExtension.Paths()))
+			for _, p := range unparsedExtension.Paths() {
+				paths = append(paths, p.String())
+			}
+			notify(notifications.WarningNotification,
+				fmt.Sprintf("Failed to apply %s from %s: %s",
+					strings.Join(paths, ", "), unparsedExtension.Source(), unparsedExtension.FailureMessage()),
+				&grpcRouteContext.GRPCRoute,
+			)
+		}
+	}
+
 	for svcKey, serviceContext := range ir.Services {
 		for _, unparsedExtension := range serviceContext.UnparsedExtensions() {
 			if unparsedExtension == nil {

@@ -36,16 +36,20 @@ type resourcesToIRConverter struct {
 func newResourcesToIRConverter(notify notifications.NotifyFunc) *resourcesToIRConverter {
 	return &resourcesToIRConverter{
 		featureParsers: []i2gw.FeatureParser{
+			annotations.UnsupportedAnnotationsFeature,
 			annotations.ListenPortsFeature,
-			annotations.RewriteTargetFeature,
 			annotations.HeaderManipulationFeature,
 			annotations.PathRegexFeature,
+			annotations.RewritesFeature,
 			annotations.SSLRedirectFeature,
 			annotations.HSTSFeature,
 			annotations.WebSocketServicesFeature,
 			annotations.SSLServicesFeature,
 			annotations.GRPCServicesFeature,
+			annotations.RewriteTargetFeature,
 			annotations.BodySizeFeature,
+			annotations.LocationSnippetsFeature,
+			annotations.ServerSnippetsFeature,
 		},
 		implementationSpecificOptions: i2gw.ProviderImplementationSpecificOptions{},
 		notify:                        notify,

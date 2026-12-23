@@ -122,6 +122,12 @@ type HTTPRouteContext struct {
 	// IPRangeControlByRuleIdx maps HTTPRoute rule indices to IP range control intent.
 	// This is provider-neutral and applied by each custom emitter.
 	IPRangeControlByRuleIdx map[int]*IPRangeControl
+
+	// LocationSnippetsByRuleIdx maps HTTPRoute rule indices to location snippet intent.
+	LocationSnippetsByRuleIdx map[int]*Snippets
+
+	// ServerSnippetsByRuleIdx maps HTTPRoute rule indices to server snippet intent.
+	ServerSnippetsByRuleIdx map[int]*Snippets
 }
 
 func (h *HTTPRouteContext) UnparsedExtensions() []*ExtensionFeatureMetadata {
@@ -137,6 +143,16 @@ func (h *HTTPRouteContext) UnparsedExtensions() []*ExtensionFeatureMetadata {
 		}
 	}
 	for _, x := range h.PathRewriteByRuleIdx {
+		if x != nil {
+			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
+		}
+	}
+	for _, x := range h.LocationSnippetsByRuleIdx {
+		if x != nil {
+			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
+		}
+	}
+	for _, x := range h.ServerSnippetsByRuleIdx {
 		if x != nil {
 			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
 		}
@@ -197,6 +213,27 @@ type UDPRouteContext struct {
 
 type GRPCRouteContext struct {
 	gatewayv1.GRPCRoute
+
+	// LocationSnippetsByRuleIdx maps GRPCRoute rule indices to location snippet intent.
+	LocationSnippetsByRuleIdx map[int]*Snippets
+
+	// ServerSnippetsByRuleIdx maps GRPCRoute rule indices to server snippet intent.
+	ServerSnippetsByRuleIdx map[int]*Snippets
+}
+
+func (g *GRPCRouteContext) UnparsedExtensions() []*ExtensionFeatureMetadata {
+	var unparsedExtensions []*ExtensionFeatureMetadata
+	for _, x := range g.LocationSnippetsByRuleIdx {
+		if x != nil {
+			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
+		}
+	}
+	for _, x := range g.ServerSnippetsByRuleIdx {
+		if x != nil {
+			unparsedExtensions = append(unparsedExtensions, &x.Metadata)
+		}
+	}
+	return unparsedExtensions
 }
 
 type BackendTLSPolicyContext struct {
@@ -205,4 +242,13 @@ type BackendTLSPolicyContext struct {
 
 type ReferenceGrantContext struct {
 	gatewayv1beta1.ReferenceGrant
+}
+
+// Snippets holds provider-neutral representation of raw NGINX configuration snippets. Snippets are not validated
+// and may produce invalid NGINX configuration.
+type Snippets struct {
+	Metadata ExtensionFeatureMetadata
+	// Source identifies the Ingress the snippets were read from.
+	Source types.NamespacedName
+	Value  string
 }
