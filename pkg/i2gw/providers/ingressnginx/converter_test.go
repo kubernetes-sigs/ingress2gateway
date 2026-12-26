@@ -1379,3 +1379,76 @@ func Test_TLSWarningForHostsWithoutCert(t *testing.T) {
 		})
 	}
 }
+
+func Test_GRPCSharedCertificateWarning(t *testing.T) {
+	iPrefix := networkingv1.PathTypePrefix
+	ingress := func(name, host, secret string, annotations map[string]string) *networkingv1.Ingress {
+		return &networkingv1.Ingress{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Annotations: annotations},
+			Spec: networkingv1.IngressSpec{
+				IngressClassName: ptrTo("nginx"),
+				TLS:              []networkingv1.IngressTLS{{Hosts: []string{host}, SecretName: secret}},
+				Rules: []networkingv1.IngressRule{{
+					Host: host,
+					IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
+						Paths: []networkingv1.HTTPIngressPath{{
+							Path:     "/",
+							PathType: &iPrefix,
+							Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
+								Name: name, Port: networkingv1.ServiceBackendPort{Number: 80},
+							}},
+						}},
+					}},
+				}},
+			},
+		}
+	}
+	grpc := map[string]string{BackendProtocolAnnotation: "GRPC"}
+
+	testCases := []struct {
+		name     string
+		web, api *networkingv1.Ingress
+		want     bool
+	}{
+		{
+			name: "gRPC host shares its certificate with a web host",
+			web:  ingress("web", "web.example.com", "wildcard", nil),
+			api:  ingress("api", "grpc.example.com", "wildcard", grpc),
+			want: true,
+		},
+		{
+			name: "gRPC host has its own certificate",
+			web:  ingress("web", "web.example.com", "wildcard", nil),
+			api:  ingress("api", "grpc.example.com", "grpc", grpc),
+		},
+		{
+			name: "shared certificate without gRPC",
+			web:  ingress("web", "web.example.com", "wildcard", nil),
+			api:  ingress("api", "api.example.com", "wildcard", nil),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			report := notifications.NewReport(true)
+			provider := NewProvider(&i2gw.ProviderConf{Report: report}).(*Provider)
+			web, api := types.NamespacedName{Namespace: "default", Name: "web"}, types.NamespacedName{Namespace: "default", Name: "api"}
+			provider.storage.Ingresses = OrderedIngressMap{
+				ingressNames:   []types.NamespacedName{web, api},
+				ingressObjects: map[types.NamespacedName]*networkingv1.Ingress{web: tc.web, api: tc.api},
+			}
+
+			if _, errs := provider.ToIR(); len(errs) > 0 {
+				t.Fatalf("Unexpected errors: %v", errs)
+			}
+
+			rendered := report.Render()
+			if got := strings.Contains(rendered, "overlapping certificates"); got != tc.want {
+				t.Errorf("shared certificate warning = %v, want %v, report:\n%s", got, tc.want, rendered)
+			}
+			if tc.want && !strings.Contains(rendered, "grpc.example.com") {
+				t.Errorf("warning does not name the gRPC host, report:\n%s", rendered)
+			}
+		})
+	}
+}
