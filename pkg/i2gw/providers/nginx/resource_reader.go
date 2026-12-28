@@ -64,6 +64,11 @@ func (r *resourceReader) readResourcesFromCluster(ctx context.Context) (*storage
 	}
 	storage.Ingresses = ingresses
 
+	storage.VirtualServers, err = readVirtualServersFromCluster(ctx, r.conf.Client, r.ingressClasses)
+	if err != nil {
+		return nil, err
+	}
+
 	services, err := common.ReadServicesFromCluster(ctx, r.conf.Client)
 	if err != nil {
 		return nil, err
@@ -94,6 +99,11 @@ func (r *resourceReader) readResourcesFromFile(reader io.Reader) (*storage, erro
 		return nil, err
 	}
 	storage.Ingresses = ingresses
+
+	storage.VirtualServers, err = readVirtualServersFromFile(bytes.NewReader(data), r.conf.Namespace, r.ingressClasses)
+	if err != nil {
+		return nil, err
+	}
 
 	services, err := common.ReadServicesFromFile(bytes.NewReader(data), r.conf.Namespace)
 	if err != nil {

@@ -11,6 +11,7 @@ To specify the name of the Ingress class to select, use `--nginx-ingress-class=n
 * **Ingress** - Core Kubernetes Ingress resources with NGINX-specific annotations
 * **Service** - Kubernetes Services referenced by Ingress backend configurations
 * **Policy** (`k8s.nginx.org/v1`) - Currently only `spec.cors`, attached to an Ingress with the `nginx.org/policies` annotation
+* **VirtualServer** - Basic host, TLS and path routing only, see [VirtualServer](#virtualserver)
 
 ## Supported Annotations
 
@@ -60,6 +61,30 @@ ingress2gateway print --providers=nginx --input-file=nginx-ingress.yaml
 | `nginx.org/hsts*`                    | HTTPRoute ResponseHeaderModifier  |
 | `nginx.org/client-max-body-size`     | ClientSettingsPolicy (NGINX Gateway Fabric)  |
 | `Policy` (`spec.cors`)               | HTTPRoute CORS filter             |
+
+## VirtualServer
+
+`VirtualServer` resources (`k8s.nginx.org/v1`) are converted for basic routing. Every other field in the spec is left out and reported as a warning, so review the output before applying it.
+
+| VirtualServer field                   | Gateway API                                            |
+|---------------------------------------|--------------------------------------------------------|
+| `spec.host`                           | Gateway listener hostname and HTTPRoute `hostnames`    |
+| `spec.tls.secret`                     | HTTPS listener `certificateRefs`                       |
+| `spec.ingressClassName`               | Gateway name and `gatewayClassName` (`nginx` if unset) |
+| `spec.upstreams[].service` / `.port`  | HTTPRoute `backendRefs`                                |
+| `spec.routes[].path` (`/prefix`)      | HTTPRoute `PathPrefix` match                           |
+| `spec.routes[].path` (`=/exact`)      | HTTPRoute `Exact` match                                |
+| `spec.routes[].action.pass`           | Upstream used as the rule's `backendRefs`              |
+| `spec.routes[].action.proxy.upstream` | Same as `pass`, only when `proxy` sets nothing else    |
+
+Not converted: regex paths, `splits`, `matches`, the `redirect` and `return` actions, `proxy` options such as `rewritePath` or headers, policies, upstream settings such as `tls`, and `VirtualServerRoute` delegation. Routes that rely on them are skipped.
+
+Check two warnings before applying the output:
+
+* **Policies.** A route with its own `policies` is skipped. Policies on the whole `VirtualServer` are only reported, and the generated routes are not protected by them.
+* **Skipped routes under a broader one.** If `/admin` is skipped and `/` is converted, requests for `/admin` reach the backend of `/`.
+
+NGINX matches a prefix path against the start of the URI, so `/tea` also matches `/teapot`. A Gateway API `PathPrefix` only matches whole path segments.
 
 ## SSL Redirect Behavior
 
